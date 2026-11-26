@@ -37,6 +37,7 @@ import CrateInventory from './CrateInventory.jsx'
 import { getMotherAccountCratePool, summarizeCratesRecordedToday, isRepeatedAccountCrateTrip } from './motherAccountCrates.js'
 import { crateRequest } from './crateInventory.js'
 import RollingCartLoans from './RollingCartLoans.jsx'
+import EquipmentBuybackWorkspace from './features/equipmentBuyback/EquipmentBuybackWorkspace.jsx'
 import SagsInternalTransfers from './SagsInternalTransfers.jsx'
 import { isSagsTransferSchemaMissing, sagsTransfersAsForecastDeliveries } from './sagsTransferForecast.js'
 import InvoicePaymentSources from './InvoicePaymentSources.jsx'
@@ -7996,6 +7997,7 @@ export default function App() {
  const [motherAccountDailyCrates, setMotherAccountDailyCrates] = useState({})
  const [settlementSaving, setSettlementSaving] = useState({})
  const settlementSavingRef = useRef(new Set())
+ const invoicePaymentRequestIdsRef = useRef(new Map())
  // Driver Return Form
  const [showDriverReturnForm, setShowDriverReturnForm] = useState(null)
  const [driverReturnItems, setDriverReturnItems] = useState([])
@@ -8559,6 +8561,9 @@ export default function App() {
  const canViewSherylReturns = !!(adminAuthUser?.id && adminAuthProfile?.is_active &&
   String(adminAuthProfile?.auth_user_id) === String(adminAuthUser.id) &&
   String(adminAuthProfile?.employee_id) === '808fc582-d57b-40b8-9879-9df153f37df5')
+ const canAccessEquipmentBuyback = !!(adminAuthUser?.id && adminAuthProfile?.is_active &&
+  String(adminAuthProfile?.auth_user_id) === String(adminAuthUser.id) &&
+  ['59d5c160-a49c-4fa4-8661-acc05435241e','cdafea6e-87c2-49b1-bb62-8480d2cbd27f','acb09671-248b-40df-8e20-346a1f46f702'].includes(String(adminAuthUser.id)))
 
  function normalizeAdminRole(role) {
  const r = String(role || '').trim().toLowerCase()
@@ -16824,17 +16829,26 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
      showToast(' Failed to export invoice images: ' + (err?.message || err), 'red')
    }
  }
+ async function postResellerInvoicePayment(invoice, amount, paymentDay, method, notes) {
+ const requestId = invoicePaymentRequestIdsRef.current.get(invoice.id) || crypto.randomUUID()
+ invoicePaymentRequestIdsRef.current.set(invoice.id, requestId)
+ const { data, error } = await supabase.rpc('record_reseller_invoice_payment_v2', {
+  p_request_id:requestId,p_invoice_id:invoice.id,
+  p_expected_total:moneyRound(invoice.total_amount||0),p_expected_paid:moneyRound(invoice.paid_amount||0),
+  p_amount:amount,p_payment_date:paymentDay,p_method:method,p_notes:notes||null
+ })
+ if (error) throw error
+ invoicePaymentRequestIdsRef.current.delete(invoice.id)
+ return data
+ }
  async function recordPayment(invoice) {
  const amt = Number(paymentAmount[invoice.id] || 0)
  const pdate = paymentDate[invoice.id] || today
  const pmethod = paymentMethod[invoice.id] || 'Cash'
  if (!amt || amt <= 0) { showToast(' Please enter payment amount.','red'); return }
  if (amt > Number(invoice.total_amount - (invoice.paid_amount||0))) { showToast(' Amount exceeds outstanding balance.','red'); return }
- const newPaid = Number(invoice.paid_amount||0) + amt
- const newStatus = newPaid >= Number(invoice.total_amount)? 'paid': 'partial'
- const { error } = await supabase.from('delivery_invoices').update({ paid_amount:newPaid, paid_date:newStatus==='paid'?pdate:null, status:newStatus }).eq('id', invoice.id)
- if (error) { showToast(' Failed: '+error.message,'red'); return }
- await supabase.from('reseller_payments').insert({ reseller_id:invoice.reseller_id, reseller_name:invoice.reseller_name, invoice_id:invoice.id, amount:amt, payment_date:pdate, payment_method:pmethod, notes:paymentNote[invoice.id]||null, recorded_by:adminRole })
+ try { await postResellerInvoicePayment(invoice,amt,pdate,pmethod,paymentNote[invoice.id]) }
+ catch (error) { showToast(' Failed: '+error.message,'red'); return }
  await logAudit('PAYMENT RECORDED', adminRole, invoice.reseller_name, `${php(amt)} via ${pmethod} for ${invoice.invoice_number}`)
  showToast(` ${php(amt)} via ${pmethod} recorded!`)
  setShowPaymentForm(p=>({...p,[invoice.id]:false}))
@@ -17577,6 +17591,9 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
 
  async function saveInvoiceSettlement(inv) {
  if (settlementSavingRef.current.has(inv.id)) return
+ const buybackLock = await supabase.rpc('equipment_buyback_invoice_reserved', { p_invoice_id:inv.id })
+ if (buybackLock.error) { showToast(' Could not verify buyback reservation: '+buybackLock.error.message,'red'); return }
+ if (buybackLock.data) { showToast(' Invoice is reserved by an owner-approved equipment buyback. Reopen that offer before changing this invoice.','red'); return }
  try {
   const boxRows = settlementRows[inv.id] || buildInvoiceSettlementRows(inv)
   assertWholeSeasonalBoxes(boxRows, 'actual_quantity')
@@ -17696,43 +17713,8 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
  const balance = getInvoiceBalance({ total_amount:totalDue, paid_amount:newPaidTotal })
  const newStatus = balance<=0?'paid':'partial'
 
- // Save a payment ledger entry first. If the invoice update fails, rollback this entry.
- const { data:paymentRows, error:paymentError } = await supabase
-.from('reseller_payments')
-.insert({
- reseller_id:inv.reseller_id,
- reseller_name:inv.reseller_name,
- invoice_id:inv.id,
- amount,
- payment_date:today,
- payment_method:method,
- notes:notes||null,
- recorded_by:adminRole
- })
-.select('id')
-
- if (paymentError) {
- showToast(' Payment was not saved: '+paymentError.message, 'red')
- return
- }
-
- // IMPORTANT: Do not update delivery_invoices.payment_method here.
- // Some databases do not have that column. Payment method belongs in reseller_payments.
- const { error:invoiceError } = await supabase
-.from('delivery_invoices')
-.update({
- paid_amount:newPaidTotal,
- paid_date:newStatus==='paid'?today:null,
- status:newStatus
- })
-.eq('id',inv.id)
-
- if (invoiceError) {
- const paymentId = Array.isArray(paymentRows)? paymentRows[0]?.id: paymentRows?.id
- if (paymentId) await supabase.from('reseller_payments').delete().eq('id', paymentId)
- showToast(' Invoice payment status was not updated: '+invoiceError.message, 'red')
- return
- }
+ try { await postResellerInvoicePayment(inv,amount,today,method,notes) }
+ catch (error) { showToast(' Payment was not saved: '+error.message, 'red'); return }
 
  await logAudit('PAYMENT RECORDED', adminRole, inv.reseller_name, `${inv.invoice_number} ${php(amount)} via ${method}. Status: ${newStatus}. Balance: ${php(balance)}`)
  showToast(newStatus==='paid'?` ${inv.reseller_name} Fully paid! ${php(newPaidTotal)}`:` ${php(amount)} recorded. Outstanding balance: ${php(balance)}`)
@@ -17852,9 +17834,8 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
  const newPaid = moneyRound(Math.min(moneyRound(inv.total_amount||0), moneyRound(inv.paid_amount||0) + amt))
  const newBalance = getInvoiceBalance({ total_amount:inv.total_amount, paid_amount:newPaid })
  const newStatus = newBalance <= 0? 'paid': 'partial'
- const { error } = await supabase.from('delivery_invoices').update({ paid_amount:newPaid, status:newStatus, paid_date:newStatus==='paid'?today:inv.paid_date }).eq('id', inv.id)
- if (error) { showToast(' Failed: '+error.message,'red'); return }
- await supabase.from('reseller_payments').insert({ reseller_id:inv.reseller_id, reseller_name:inv.reseller_name, invoice_id:inv.id, amount:amt, payment_date:today, payment_method:paymentMethod[inv.id]||'Cash', notes:paymentNotes[inv.id]||null, recorded_by:adminRole })
+ try { await postResellerInvoicePayment(inv,amt,today,paymentMethod[inv.id]||'Cash',paymentNotes[inv.id]) }
+ catch (error) { showToast(' Failed: '+error.message,'red'); return }
  await logAudit('PAYMENT RECORDED', adminRole, inv.reseller_name, `${inv.invoice_number} ${php(amt)} via ${paymentMethod[inv.id]||'Cash'} Status: ${newStatus}`)
  showToast(newStatus==='paid'?` ${inv.reseller_name} FULLY PAID!`:` Partial payment recorded. Balance: ${php(newBalance)}`)
  setPaymentAmount(p=>({...p,[inv.id]:''}))
@@ -44641,13 +44622,14 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  {/* Sub-navigation */}
  {activeTab!=='tomorrowForecast' && (
  <div className="romas-module-tabs" style={{ display:'flex', gap:'6px', flexWrap:'wrap', marginBottom:'20px', background:'white', padding:'10px 14px', borderRadius:'14px', boxShadow:'0 1px 6px rgba(0,0,0,0.06)' }}>
- {[['dashboard','\uD83D\uDCCA Dashboard'],['summary','\uD83D\uDCCB Sales Summary'],['outletSummary','\uD83C\uDFEA Outlet Sales Summary'],...(['owner','manager'].includes(normalizedAdminRole) ? [['outletPerformance','\uD83D\uDCC8 Daily Outlet Performance']] : []),['outletRemittance','\uD83C\uDFEA Outlet Weekly Remittance'],['deliveries','\uD83D\uDE9A Deliveries'],['adjustments','\uD83E\uDDFE Adjustments'],['receivables','\uD83D\uDCB5 Receivables'],['sales','\uD83D\uDCCA Daily Sales'],['onlinePayments','\uD83D\uDCB3 Daily Sales GCash/Online'],['expenses','\uD83D\uDCB8 Expenses'],['resellers','\uD83C\uDFEA Resellers'],['disputes','\u26A0\uFE0F Disputes']].map(([v,l])=>(
+ {[['dashboard','\uD83D\uDCCA Dashboard'],['summary','\uD83D\uDCCB Sales Summary'],['outletSummary','\uD83C\uDFEA Outlet Sales Summary'],...(['owner','manager'].includes(normalizedAdminRole) ? [['outletPerformance','\uD83D\uDCC8 Daily Outlet Performance']] : []),['outletRemittance','\uD83C\uDFEA Outlet Weekly Remittance'],['deliveries','\uD83D\uDE9A Deliveries'],['adjustments','\uD83E\uDDFE Adjustments'],['receivables','\uD83D\uDCB5 Receivables'],['sales','\uD83D\uDCCA Daily Sales'],['onlinePayments','\uD83D\uDCB3 Daily Sales GCash/Online'],['expenses','\uD83D\uDCB8 Expenses'],['resellers','\uD83C\uDFEA Resellers'],['disputes','\u26A0\uFE0F Disputes'],...(canAccessEquipmentBuyback ? [['equipmentBuyback','Equipment Buyback Calculator']] : [])].map(([v,l])=>(
  <button key={v} onClick={()=>{ setSalesView(v); setReceivableOutlet(null); if(v==='resellers') refreshResellerReceivables(); if(v==='receivables' && invoiceFilter==='voided') setInvoiceFilter('active'); if(v==='onlinePayments') loadDailySalesOnlinePayments(); if(v==='summary') loadSalesSummaryHistory(); if(v==='outletSummary') { loadResellers(); loadOutletSalesSummary(); } if(v==='outletPerformance') { loadResellers(); loadDonutVariants(); loadInventoryItems() } if(v==='outletRemittance') { loadResellers(); loadDeliveryInvoices(); loadDonutVariants(); loadInventoryItems(); loadOutletRemittanceData() } }} style={{ padding:'8px 16px', borderRadius:'20px', border:'none', background:salesView===v?'#ca1b1b':'#f4f4f4', color:salesView===v?'white':'#555', fontWeight:salesView===v?'700':'500', fontSize:'12px', cursor:'pointer', whiteSpace:'nowrap', transition:'all 0.15s', boxShadow:salesView===v?'0 2px 8px rgba(202,27,27,0.25)':'none', fontFamily:'inherit' }}>{l}{((v==='expenses' && adminRole==='owner' && pendingExpenses>0) || (v==='deliveries' && pendingInvoiceDeletionRequests.length>0)) && <span aria-label={v==='expenses'?'Pending expenses':'Pending invoice deletion requests'} style={{ marginLeft:6, background:'#fdd412', color:'#1a1a2e', borderRadius:10, padding:'1px 5px', fontSize:10, fontWeight:800 }}>!</span>}</button>
  ))}
  </div>
  )}
 
  {salesView==='outletPerformance' && ['owner','manager'].includes(normalizedAdminRole) && <OutletPerformance client={supabase} resellers={resellers} products={outletPerformanceCatalog} adminLabel={currentAdminLabel} today={today} />}
+ {salesView==='equipmentBuyback' && canAccessEquipmentBuyback && <EquipmentBuybackWorkspace key={adminAuthUser.id} supabase={supabase} today={today} userId={adminAuthUser.id} inspector={currentAdminLabel} />}
 
 
  {/* OUTLET INVENTORY & WEEKLY REMITTANCE */}

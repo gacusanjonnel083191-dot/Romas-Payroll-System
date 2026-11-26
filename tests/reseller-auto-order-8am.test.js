@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { enforceResellerAutoOrder8am, resellerAutoOrder8amInvariant } from './vite.reseller-auto-order-10am-invariant.js'
+import { enforceResellerAutoOrder8am, resellerAutoOrder8amInvariant } from '../vite.reseller-auto-order-10am-invariant.js'
 
 const fixture = `
 if (getOrderCutoffStatus().locked && activeSchedules.some(entry=>entry.weekday===tomorrowWeekday)) {

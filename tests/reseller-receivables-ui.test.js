@@ -20,6 +20,7 @@ export function renderResellers(overrides = {}) {
     salesView: 'resellers', resellers: [{ id: 'branch-a', name: 'Test Outlet', delivery_day: 'Daily' }],
     resellerReceivables: null, resellerReceivablesLoading: false, resellerReceivablesError: '', resellerReceivablesUpdatedAt: null,
     resellerAccountsLoading: false, resellerAccounts: [], showResellerAccountForm: false, showResellerForm: false,
+    sagsTransfersAvailable: false,
     resellersLoading: false, editingDefaultOrder: null, resellerDefaultOrders: {},
     btnGreen: {}, btnRed: {}, btnBlack: {}, btnYellow: {}, cardS: {}, lblS: {}, inputStyle: {},
     refreshResellerReceivables: noop,

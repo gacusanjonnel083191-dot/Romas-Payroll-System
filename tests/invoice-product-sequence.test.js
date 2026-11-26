@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
+import { SEASONAL_BOXES, seasonalBoxFor } from '../src/seasonalBoxPolicy.js'
 
 const source = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
 const functionNames = [
@@ -37,13 +38,14 @@ const extractFunction = name => {
 }
 const constant = source.match(/const DELIVERY_INVOICE_PRODUCT_ORDER = \[[\s\S]*?\n\s*\];/)[0]
 const context = vm.createContext({
+  SEASONAL_BOXES, seasonalBoxFor,
   safeNum: (value, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback,
   moneyRound: value => Math.round((Number(value) + Number.EPSILON) * 100) / 100,
   getInvoiceItemDeliveredQty: item => Number(item.quantity || 0),
   getInvoiceItemPrice: item => Number(item.reseller_price || 0),
   getInvoiceItemUnsoldQuantity: (_invoice, item) => Number(item.unsold_quantity || 0),
   getInvoiceProductionDispatchNote: () => '',
-  resellers: [], resellerAccounts: [], settlementRows: {}, paymentAmount: {},
+  resellers: [], resellerAccounts: [], settlementRows: {}, paymentAmount: {}, paymentMethod: {},
 })
 context.setSettlementRows = updater => { context.settlementRows = updater(context.settlementRows) }
 vm.runInContext(constant + '\n' + functionNames.map(extractFunction).join('\n'), context)
@@ -53,6 +55,7 @@ const historicalExpected = ['Choco Balls', 'Matcha Pops', 'Almond Glitz', 'Fanfa
   'Bavarian Pops', 'Strawberry Pops', 'Taro Pops', 'Cinnamon Rolls', 'Biscoreo', 'Choco Lollisticks', 'Giant Donut']
 const expected = [...historicalExpected]
 expected.splice(expected.indexOf('Shells') + 1, 0, 'Matcha Supreme')
+expected.splice(expected.indexOf('Giant Donut'), 0, 'M-Puff')
 const activeExpected = expected.filter(name => !['Cinnamon Rolls','Biscoreo'].includes(name))
 const names = [...historicalExpected].reverse().map(name => name === 'Circlets' ? 'Glazed Circlets' : name === 'Bav. Midnight' ? 'Bavarian Midnight' : name)
 const invoice = { id: 'test-invoice', total_amount: 5406.4, paid_amount: 100,

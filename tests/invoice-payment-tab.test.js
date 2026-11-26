@@ -23,13 +23,21 @@ for (const [name, end] of [
         const round = n => Math.round(Number(n || 0) * 100) / 100
         const scope = {
           paymentAmount:state.amount, paymentMethod:{}, paymentNotes:{},
+          paymentNote:{}, paymentDate:{}, splitCashAmount:{}, splitGcashAmount:{},
+          settlementSavingRef:{current:new Set()}, settlementSaving:{},
+          assertWholeSeasonalBoxes:()=>{},
+          getResellerPaymentParts:(method,value)=>[{method,amount:Number(value)}],
+          getResellerPaymentTotal:parts=>parts.reduce((sum,row)=>sum+row.amount,0),
+          postResellerInvoicePayment:async(invoice,value,date,method,notes)=>{
+            writes.push({table:'rpc_invoice_payment',operation:'rpc',payload:{invoice,value,date,method,notes}})
+          },
           settlementRows:{ inv:[{ item_id:'item', original_quantity:10, actual_quantity:10, returned_quantity:2, reseller_price:12.5 }] },
           settlementCrates:{}, today:'2026-10-11', adminRole:'admin',
           safeNum:(n, fallback=0) => Number(n ?? fallback), moneyRound:round, php:n=>`PHP ${n}`,
           getInvoiceBalance:inv=>round(inv.total_amount - inv.paid_amount),
           getSettlementCrateSummary:()=>({}),
           getSettlementSummary:()=>({ cashReceived:amount, dueBeforeCash:100, actualQty:10, returnedQty:2, returnsCredit:25, adjustedGross:125, finalTotal:100, newPaidTotal:amount, finalBalance:100-amount, newStatus:amount === 100 ? 'paid':'partial' }),
-          supabase:{ from(table) {
+          supabase:{ rpc:async()=>({data:false,error:null}),from(table) {
             const query = {
               select:()=>query, eq:()=>query, in:()=>query,
               insert:payload=>{ writes.push({ table, operation:'insert', payload }); return query },
@@ -44,6 +52,7 @@ for (const [name, end] of [
           setShowPaymentFormMap:update=>{ state.form=update(state.form) },
           setPaymentAmount:update=>{ state.amount=update(state.amount) },
           setPaymentMethod:()=>{}, setPaymentNotes:()=>{}, setSettlementRows:()=>{}, setSettlementCrates:()=>{}, setSettlementSaving:()=>{},
+          setSplitCashAmount:()=>{},setSplitGcashAmount:()=>{},
           loadDeliveryInvoices:async()=>{ state.refreshed++ }, loadOnlinePayments:async()=>{},
           logAudit:async()=>{}, showToast:()=>{}, refreshFoundationAfterDataChange:()=>{},
           setTimeout:()=>{},
@@ -54,14 +63,19 @@ for (const [name, end] of [
         assert.equal(state.refreshed, 1)
         assert.equal(state.form.inv, false)
         assert.equal(state.amount.inv, '')
-        const invoice = writes.find(w=>w.table === 'delivery_invoices').payload
-        assert.equal(invoice.paid_amount, amount)
-        assert.equal(invoice.status, amount === 100 ? 'paid':'partial')
-        assert.equal(writes.find(w=>w.table === 'reseller_payments').payload.amount, amount)
         if (name === 'saveInvoiceSettlement') {
+          const invoice = writes.find(w=>w.table === 'delivery_invoices').payload
+          assert.equal(invoice.paid_amount, amount)
+          assert.equal(invoice.status, amount === 100 ? 'paid':'partial')
+          assert.equal(writes.find(w=>w.table === 'reseller_payments').payload[0].amount, amount)
           assert.equal(invoice.total_amount, 100)
           assert.equal(invoice.returns_amount, 25)
           assert.equal(writes.find(w=>w.table === 'reseller_return_items').payload[0].returned_quantity, 2)
+        } else {
+          const payment=writes.find(w=>w.table==='rpc_invoice_payment')?.payload
+          assert.equal(payment?.value,amount)
+          assert.equal(payment?.invoice.id,'inv')
+          assert.equal(writes.some(w=>w.table==='reseller_payments'),false)
         }
       })
     }

@@ -2,10 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { enforceResellerAutoOrder10am } from '../vite.reseller-auto-order-10am-invariant.js'
 
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
-const builtApp = enforceResellerAutoOrder10am(app, '/src/App.jsx')
+const builtApp = app
 
 function extractFunction(name) {
  const start = builtApp.indexOf(`function ${name}(`)
@@ -40,9 +39,7 @@ test('tomorrow rolls over at Philippine midnight without skipping a delivery day
  assert.equal(vm.runInContext('getDefaultResellerOrderDeliveryDate(asOf)', context), '2026-09-16')
 })
 
-test('automatic-order timing remains unchanged and manual deadline copy is removed', () => {
- assert.ok(builtApp.includes("getPHDateTimeParts().totalMinutes >= minutesFromTime('10:00')"))
- assert.ok(builtApp.includes('value="10:00 AM every day (fixed)"'))
+test('manual-order deadline copy is removed while automatic ordering is tested separately', () => {
  assert.equal(builtApp.includes('Manual orders remain open until 1:00 PM.'), false)
  assert.equal(builtApp.includes('Manual order deadline:'), false)
 })

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 
-const migration = fs.readFileSync(new URL('../supabase/migrations/20261113021925_payroll_draft_undo_snapshots.sql',import.meta.url),'utf8')
+const migration = fs.readFileSync(new URL('../supabase/migrations/20261113031141_payroll_draft_undo_snapshots.sql',import.meta.url),'utf8')
 const owner='00000000-0000-0000-0000-000000000001'
 const employee='00000000-0000-0000-0000-000000000002'
 const record='00000000-0000-0000-0000-000000000003'

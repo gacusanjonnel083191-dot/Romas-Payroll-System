@@ -23,6 +23,7 @@ export function manilaDate(value) {
 
 export function paymentBucket(method) {
   const name = String(method || '').trim().toLowerCase()
+  if (name === 'equipment buyback offset' || name === 'equipment buyback reversal') return 'noncash'
   if (name === 'cash') return 'cash'
   if (name.includes('gcash')) return 'gcash'
   if (['maya','bank','online','card','qr','check'].some(part => name.includes(part))) return 'otherOnline'
@@ -43,11 +44,11 @@ export function buildOwnerDailyReceipts(data = {}, date, cashExpenseRows = []) {
   const invoices = data.invoices || []
   const receipts = []
   const entered = []
-  const totals = { cash:0, gcash:0, otherOnline:0, unknown:0, unpaid:0, trackingOnly:0, duplicateTracked:0, salesEntered:0, resellerReceived:0 }
+  const totals = { cash:0, gcash:0, otherOnline:0, unknown:0, noncash:0, unpaid:0, trackingOnly:0, duplicateTracked:0, salesEntered:0, resellerReceived:0 }
   const addReceipt = (source, row, amount, method, businessDate, description) => {
     const value = cents(amount)
-    if (value <= 0) return
     const bucket = paymentBucket(method)
+    if (value < 0 && bucket !== 'noncash' || value === 0) return
     totals[bucket] += value
     receipts.push({ ...sourceMetadata(row, source), id:`${source}-${row.id}-${bucket}`, source, description, method:method || 'Unknown',
       amount:money(value), businessDate, enteredAt:row.created_at || '', bucket })
@@ -113,11 +114,13 @@ export function buildOwnerDailyReceipts(data = {}, date, cashExpenseRows = []) {
       row.customer_name || row.sales_channel || 'Daily Sales')
   }
   for (const row of reseller) {
+    const noncash = paymentBucket(row.payment_method) === 'noncash'
+    const reversal = String(row.payment_method || '').trim().toLowerCase() === 'equipment buyback reversal'
     if (manilaDate(row.created_at) === date) entered.push({ id:`reseller-payment-${row.id}`,
-      source:'Reseller payment', description:row.reseller_name || 'Reseller',
+      source:reversal ? 'Equipment buyback reversal' : noncash ? 'Equipment buyback offset' : 'Reseller payment', description:row.reseller_name || 'Reseller',
       amount:money(cents(row.amount)), businessDate:row.payment_date, enteredAt:row.created_at || '' })
     if (manilaDate(row.created_at) === date) {
-      totals.resellerReceived += cents(row.amount)
+      if (!noncash) totals.resellerReceived += cents(row.amount)
       addReceipt('Reseller payment', row, row.amount, row.payment_method,
         row.payment_date, [row.reseller_name || 'Reseller', row.invoice_number].filter(Boolean).join(' · '))
     }
@@ -155,6 +158,20 @@ export function buildOwnerDailyReceipts(data = {}, date, cashExpenseRows = []) {
     row.expense_date === date && !row.payment_method)
   const cashExpensesPaid = confirmedCashExpenses.reduce((total, row) =>
     total + cents(row.classified_amount), 0)
+  const movements = data.buyback_cash_movements || {}
+  const buybackPaidRows = [...(movements.payouts || []),...(movements.expenses || [])]
+    .filter(row => paymentBucket(row.method) === 'cash')
+    .map(row => ({ id:`buyback-paid-${row.id}`, recordId:row.id,
+      source:row.kind ? 'Equipment refurbishment or transport' : 'Equipment acquisition payout',
+      description:row.kind || row.reference, amount:Number(row.amount), businessDate:date,
+      enteredAt:row.at, method:row.method, detail:row.reference }))
+  const buybackResaleRows = [...(movements.resales || []),...(movements.recoveries || [])]
+    .filter(row => paymentBucket(row.method) === 'cash')
+    .map(row => ({ id:`buyback-cash-in-${row.id}`, recordId:row.id, source:'Equipment resale or payout recovery',
+      description:row.reference, amount:Number(row.amount), businessDate:date,
+      enteredAt:row.at, method:row.method, detail:row.reference }))
+  const buybackCashPaid = sum(buybackPaidRows,'amount')
+  const buybackResaleCash = sum(buybackResaleRows,'amount')
   const cashDeposited = sum(deposits,'amount')
   receipts.sort((a,b) => String(b.enteredAt).localeCompare(String(a.enteredAt)))
   entered.sort((a,b) => String(b.enteredAt).localeCompare(String(a.enteredAt)))
@@ -165,8 +182,11 @@ export function buildOwnerDailyReceipts(data = {}, date, cashExpenseRows = []) {
     receipts, entered, deliveredUnpaidInvoices, deliveredUnpaid:money(deliveredUnpaid),
     bankDeposits:money(cashDeposited), approvedExpenses:money(sum(expenses,'amount')),
     cashExpenseRows, cashExpensesPaid:money(cashExpensesPaid),
-    expensesNeedingReview, netRecordedCash:money(totals.cash - cashExpensesPaid - cashDeposited),
-    cashExpectedComplete:expensesNeedingReview.length === 0,
+    buybackCashPaid:money(buybackCashPaid), buybackResaleCash:money(buybackResaleCash),
+    buybackPaidRows, buybackResaleRows,
+    expensesNeedingReview, netRecordedCash:money(totals.cash + buybackResaleCash - cashExpensesPaid - buybackCashPaid - cashDeposited),
+    pendingBuybackCashExpenses:movements.pending_cash_expenses || [],
+    cashExpectedComplete:expensesNeedingReview.length === 0 && (movements.pending_cash_expenses || []).length === 0,
     actualCashCount:handover ? (handover.owner_physical_count == null ? null : Number(handover.owner_physical_count)) : counts.length ? Number(counts[0].actual_cash) : null,
     cashCountSource:handover || counts[0] || null,
     cashCountAt:handover ? handover.owner_count_at || '' : counts[0]?.created_at || ''
@@ -174,10 +194,12 @@ export function buildOwnerDailyReceipts(data = {}, date, cashExpenseRows = []) {
 }
 
 export function ownerReceiptBreakdown(report, key) {
+  if (key === 'buybackCashPaid') return report.buybackPaidRows
+  if (key === 'buybackResaleCash') return report.buybackResaleRows
   if (key === 'salesEntered') return report.entered.filter(row=>row.countsAsSale)
   if (key === 'deliveredUnpaid') return report.deliveredUnpaidInvoices
-  if (key === 'resellerReceived') return report.receipts.filter(row=>row.source === 'Reseller payment')
-  if (key === 'totalReceived') return report.receipts.filter(row=>row.bucket !== 'unknown')
+  if (key === 'resellerReceived') return report.receipts.filter(row=>row.source === 'Reseller payment' && row.bucket !== 'noncash')
+  if (key === 'totalReceived') return report.receipts.filter(row=>['cash','gcash','otherOnline'].includes(row.bucket))
   if (key === 'actualCashCount') {
     const row = report.cashCountSource
     return report.actualCashCount == null ? [] : [{ id:row.id, recordId:row.id,

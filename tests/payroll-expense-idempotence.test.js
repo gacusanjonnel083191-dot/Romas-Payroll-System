@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 
-const sql=fs.readFileSync(new URL('../supabase/migrations/20261113023100_payroll_expense_source_unique.sql',import.meta.url),'utf8')
+const sql=fs.readFileSync(new URL('../supabase/migrations/20261113031152_payroll_expense_source_unique.sql',import.meta.url),'utf8')
 const app=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8')
 
 test('legacy expense rows survive while new payroll postings are unique per cutoff',async()=>{

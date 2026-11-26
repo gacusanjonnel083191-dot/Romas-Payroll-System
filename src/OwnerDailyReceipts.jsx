@@ -34,17 +34,18 @@ export default function OwnerDailyReceipts({ supabase, today, adminRole, onOpenE
     const requestId = ++requestRef.current
     setLoading(true); setError('')
     try {
-      const [receiptResult, expenseResult, handoverResult] = await Promise.all([
+      const [receiptResult, expenseResult, handoverResult, buybackResult] = await Promise.all([
         supabase.rpc('owner_daily_receipts', { p_day:selectedDate }),
         supabase.rpc('owner_cash_expenses_for_day', { p_day:selectedDate }),
-        supabase.from('cash_handover_events').select('*').eq('business_date', selectedDate).order('revision', { ascending:false })
+        supabase.from('cash_handover_events').select('*').eq('business_date', selectedDate).order('revision', { ascending:false }),
+        supabase.rpc('equipment_buyback_cash_movements', { p_day:selectedDate })
       ])
       if (requestId !== requestRef.current) return
-      const requestError = receiptResult.error || expenseResult.error || (!supportsReceiptBasis(receiptResult.data?.receipt_basis) ? { message:'The receipts report version is not supported by this app. Refresh the app or contact the administrator.' } : null)
+      const requestError = receiptResult.error || expenseResult.error || buybackResult.error || (!supportsReceiptBasis(receiptResult.data?.receipt_basis) ? { message:'The receipts report version is not supported by this app. Refresh the app or contact the administrator.' } : null)
       if (requestError) { setRaw(null); setError('Daily receipts could not be loaded: ' + requestError.message) }
       else {
         setHandoverError(handoverResult.error ? 'Cash handover history could not be loaded. Saving is unavailable: ' + handoverResult.error.message : '')
-        setRaw({ ...(receiptResult.data || {}), cash_expenses:expenseResult.data || [], cash_handovers:handoverResult.error ? [] : handoverResult.data || [] }); setLoadedDate(selectedDate)
+        setRaw({ ...(receiptResult.data || {}), cash_expenses:expenseResult.data || [], cash_handovers:handoverResult.error ? [] : handoverResult.data || [], buyback_cash_movements:buybackResult.data || {} }); setLoadedDate(selectedDate)
       }
     } catch (requestError) {
       if (requestId === requestRef.current) { setRaw(null); setError('Daily receipts could not be loaded: ' + (requestError?.message || requestError)) }
@@ -62,6 +63,9 @@ export default function OwnerDailyReceipts({ supabase, today, adminRole, onOpenE
     ['Other online payments recorded', 'otherOnline', totals.otherOnline, '#5d4aaf'],
     ['Total payments recorded', 'totalReceived', totals.totalReceived, '#1a1a2e'],
     ['From resellers', 'resellerReceived', totals.resellerReceived, '#aa5618'],
+    ['Equipment offsets (noncash)', 'noncash', totals.noncash, '#6b4a89'],
+    ['Equipment buyback cash paid', 'buybackCashPaid', report?.buybackCashPaid, '#a45b00'],
+    ['Equipment resale/recovery cash', 'buybackResaleCash', report?.buybackResaleCash, '#176b3a'],
     ['Actual company cash counted', 'actualCashCount', report?.actualCashCount, '#1a1a2e'],
     ['Sales entered today', 'salesEntered', totals.salesEntered, '#ca1b1b'],
     ['Delivered, still unpaid', 'deliveredUnpaid', report?.deliveredUnpaid, '#a45b00']
@@ -93,7 +97,7 @@ export default function OwnerDailyReceipts({ supabase, today, adminRole, onOpenE
       </p>}
       {selectedSource && <SourceBreakdown title={cards.find(row=>row[1] === selectedSource)?.[0] + ' · ' + date}
         rows={ownerReceiptBreakdown(report, selectedSource)} total={cards.find(row=>row[1] === selectedSource)?.[2]}
-        explanation={selectedSource === 'salesEntered' ? 'Sales created on this Manila date, including backdated entries. Payment-only activity is excluded.' : selectedSource === 'deliveredUnpaid' ? 'Delivered invoices for this date: invoice amount minus payments, with balances below zero treated as zero.' : selectedSource === 'actualCashCount' ? 'Latest owner physical count for this date; legacy reconciliation is used only if no handover exists. No count is different from a counted zero.' : 'These are the exact source rows used above. Philippine entry dates determine inclusion; unconfirmed methods are excluded from total confirmed payments.'}
+        explanation={selectedSource === 'noncash' ? 'Equipment buyback offsets settle debt without receiving cash or creating donut sales.' : selectedSource === 'salesEntered' ? 'Sales created on this Manila date, including backdated entries. Payment-only activity is excluded.' : selectedSource === 'deliveredUnpaid' ? 'Delivered invoices for this date: invoice amount minus payments, with balances below zero treated as zero.' : selectedSource === 'actualCashCount' ? 'Latest owner physical count for this date; legacy reconciliation is used only if no handover exists. No count is different from a counted zero.' : 'These are the exact source rows used above. Philippine entry dates determine inclusion; unconfirmed methods are excluded from total confirmed payments.'}
         onOpenInvoice={onOpenInvoice} onClose={()=>setSelectedSource(null)} />}
       <p style={{ background:'#eaf3ff', border:'1px solid #c9def6', borderRadius:8, padding:'10px 12px', margin:'0 0 12px', color:'#263b59', fontSize:12 }}>
         <strong>Why these totals can differ:</strong> Payments recorded today can settle sales from earlier dates. Sales entered today includes newly encoded invoices even if they are still unpaid, plus backdated sales encoded today. They are separate totals and are not expected to match.
@@ -105,18 +109,20 @@ export default function OwnerDailyReceipts({ supabase, today, adminRole, onOpenE
         <div style={{ display:'flex', justifyContent:'space-between', gap:12, flexWrap:'wrap', alignItems:'center' }}>
           <div>
             <strong style={{ color:'#1a1a2e', fontSize:14 }}>Cash expected from this day’s recorded activity</strong>
-            <div style={{ color:'#555', fontSize:11, marginTop:4 }}>Cash payments recorded − owner-confirmed cash expenses paid − bank deposits. This is a daily movement, not the cash balance on hand.</div>
+            <div style={{ color:'#555', fontSize:11, marginTop:4 }}>Cash payments and equipment resale cash − owner-confirmed cash expenses, equipment buyback cash paid and bank deposits. This is a daily movement, not the cash balance on hand.</div>
           </div>
           <strong style={{ color:report.cashExpectedComplete ? '#176b3a' : '#9a5b00', fontSize:20 }}>{report.cashExpectedComplete ? peso(report.netRecordedCash) : 'Pending expense review'}</strong>
         </div>
         <div style={{ display:'flex', gap:16, flexWrap:'wrap', fontSize:12, marginTop:10 }}>
           <span>Cash payments: <strong>{peso(totals.cash)}</strong></span>
           <span>Cash expenses paid: <strong>−{peso(report.cashExpensesPaid)}</strong></span>
+          <span>Buyback acquisition and refurbishment cash paid: <strong>−{peso(report.buybackCashPaid)}</strong></span>
+          <span>Equipment resale/recovery cash: <strong>+{peso(report.buybackResaleCash)}</strong></span>
           <span>Bank deposits: <strong>−{peso(report.bankDeposits)}</strong></span>
           <span>Current calculation: <strong>{peso(report.netRecordedCash)}</strong></span>
         </div>
         {!report.cashExpectedComplete && <p style={{ color:'#8a5300', fontSize:12, margin:'9px 0 0' }}>
-          {report.expensesNeedingReview.length} approved expense{report.expensesNeedingReview.length === 1 ? '' : 's'} dated this day have no confirmed payment method. Review them below before treating the cash figure as final.
+          {report.expensesNeedingReview.length} approved daily expense{report.expensesNeedingReview.length === 1 ? '' : 's'} lack a confirmed payment method; {report.pendingBuybackCashExpenses.length} buyback cash expense{report.pendingBuybackCashExpenses.length === 1 ? '' : 's'} await owner review. Resolve these before treating the cash figure as final.
         </p>}
       </div>
       {handoverError ? <p role="alert" style={{ color:'#a11' }}>{handoverError}</p> : <CashHandover key={date} date={date} report={report} rows={raw.cash_handovers || []} supabase={supabase} onSaved={()=>load(date)} onReviewExpenses={reviewExpenses} disabled={loading || Boolean(error)} />}
@@ -131,7 +137,7 @@ export default function OwnerDailyReceipts({ supabase, today, adminRole, onOpenE
       </div>
       <OwnerCashExpenses detailsRef={expenseDetailsRef} rows={report.cashExpenseRows} date={date} today={today} supabase={supabase} onSaved={()=>load(date)} onOpenExpenses={onOpenExpenses} />
       <details open style={{ ...card, marginBottom:10 }}>
-        <summary style={{ fontWeight:700, cursor:'pointer' }}>Payments recorded on {date} ({report.receipts.length})</summary>
+        <summary style={{ fontWeight:700, cursor:'pointer' }}>Payments and noncash settlements recorded on {date} ({report.receipts.length})</summary>
         <div style={{ overflowX:'auto', marginTop:10 }}>
           <table style={{ width:'100%', borderCollapse:'collapse', minWidth:650 }}>
             <thead style={{ background:'#1a1a2e' }}><tr>{['Source','Customer / outlet','Business date','Method','Amount','Recorded by','Entered'].map(label=><th key={label} style={label === 'Amount' ? amountTh : th}>{label}</th>)}</tr></thead>

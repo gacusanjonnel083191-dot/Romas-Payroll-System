@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
-import { buildOwnerDailyReceipts, manilaDate } from '../src/ownerDailyReceipts.js'
+import { buildOwnerDailyReceipts, manilaDate, ownerReceiptBreakdown } from '../src/ownerDailyReceipts.js'
 
 const date = '2026-10-05'
 const at = '2026-10-05T04:00:00Z'
@@ -41,7 +41,7 @@ test('daily receipts count Philippine entry dates and methods without unpaid inv
     expenses:[{ id:'expense', expense_date:date, amount:15, status:'approved' }]
   }, date)
   assert.deepEqual(report.totals, {
-    cash:355, gcash:93, otherOnline:55, unknown:30, unpaid:10, trackingOnly:12, duplicateTracked:40, salesEntered:955, resellerReceived:195, totalReceived:503
+    cash:355, gcash:93, otherOnline:55, unknown:30, noncash:0, unpaid:10, trackingOnly:12, duplicateTracked:40, salesEntered:955, resellerReceived:195, totalReceived:503
   })
   assert.equal(report.deliveredUnpaid,500)
   assert.equal(report.actualCashCount,240)
@@ -49,6 +49,56 @@ test('daily receipts count Philippine entry dates and methods without unpaid inv
   assert.equal(report.approvedExpenses,15)
   assert.ok(report.entered.some(row => row.id === 'reseller-payment-later'))
   assert.ok(report.receipts.some(row => row.id.startsWith('Reseller payment-later-')))
+})
+
+test('equipment buyback offsets are visible as noncash and excluded from receipts and sales', () => {
+  const report = buildOwnerDailyReceipts({
+    reseller_payments:[
+      { id:'offset', created_at:at, payment_date:date, amount:80, payment_method:'Equipment Buyback Offset' },
+      { id:'cash', created_at:at, payment_date:date, amount:20, payment_method:'Cash' }
+    ]
+  }, date)
+  assert.equal(report.totals.noncash, 80)
+  assert.equal(report.totals.resellerReceived, 20)
+  assert.equal(report.totals.totalReceived, 20)
+  assert.equal(report.totals.salesEntered, 0)
+  assert.equal(report.receipts.find(row => row.recordId === 'offset')?.bucket, 'noncash')
+  assert.deepEqual(ownerReceiptBreakdown(report, 'totalReceived').map(row=>row.recordId), ['cash'])
+  assert.deepEqual(ownerReceiptBreakdown(report, 'noncash').map(row=>row.recordId), ['offset'])
+  assert.equal(report.entered.find(row => row.id === 'reseller-payment-offset')?.source, 'Equipment buyback offset')
+})
+
+test('buyback cash acquisition, approved costs and resale stay outside donut receipts', () => {
+  const report = buildOwnerDailyReceipts({buyback_cash_movements:{
+    payouts:[{id:'acquisition',amount:80,method:'Cash',reference:'PAYOUT',at}],
+    expenses:[{id:'repair',amount:10,kind:'refurbishment',method:'Cash',reference:'REPAIR',at}],
+    resales:[{id:'sale',amount:120,method:'Cash',reference:'RESALE',at}]
+  }},date)
+  assert.equal(report.totals.totalReceived,0)
+  assert.equal(report.totals.salesEntered,0)
+  assert.equal(report.buybackCashPaid,90)
+  assert.equal(report.buybackResaleCash,120)
+  assert.equal(report.netRecordedCash,30)
+  assert.equal(ownerReceiptBreakdown(report,'buybackCashPaid').length,2)
+})
+
+test('audited buyback reversal remains noncash with a negative offset', () => {
+  const report=buildOwnerDailyReceipts({reseller_payments:[
+    {id:'reversal',created_at:at,payment_date:date,amount:-30,payment_method:'Equipment Buyback Reversal'}
+  ]},date)
+  assert.equal(report.totals.noncash,-30)
+  assert.equal(report.totals.totalReceived,0)
+  assert.equal(report.totals.resellerReceived,0)
+  assert.equal(report.entered[0].source,'Equipment buyback reversal')
+  assert.equal(ownerReceiptBreakdown(report,'resellerReceived').length,0)
+})
+
+test('pending buyback cash expense keeps expected cash under review', () => {
+  const report=buildOwnerDailyReceipts({buyback_cash_movements:{
+    pending_cash_expenses:[{id:'pending',amount:12,reference:'EVIDENCE'}]
+  }},date)
+  assert.equal(report.cashExpectedComplete,false)
+  assert.equal(report.pendingBuybackCashExpenses.length,1)
 })
 
 test('daily cash movement deducts only owner-confirmed cash expense payments and deposits', () => {
