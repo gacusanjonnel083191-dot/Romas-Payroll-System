@@ -7745,6 +7745,7 @@ export default function App() {
  { name:'Shells', category:'Filled', selling_price:26, pieces_per_batch:12 },
  { name:'Matcha Supreme', category:'Premium', selling_price:30, pieces_per_batch:380 },
  { name:'Bavarian Midnight', category:'Premium', selling_price:28, pieces_per_batch:10 },
+ { name:'Biscoreo', category:'Premium', selling_price:28, pieces_per_batch:10 },
  { name:'Fanfans', category:'Premium', selling_price:33, pieces_per_batch:10 },
  { name:'Oreo Dream', category:'Premium', selling_price:33, pieces_per_batch:10 },
  { name:'Almond Glitz', category:'Premium', selling_price:35, pieces_per_batch:10 },
@@ -15854,6 +15855,7 @@ function buildDeliveryInvoicePrintCSS() {
     { label:'Shells', aliases:['Shells'] },
     { label:'Matcha Supreme', aliases:['Matcha Supreme'] },
     { label:'Bav. Midnight', aliases:['Bavarian Midnight', 'Bav. Midnight', 'Bav Midnight'] },
+    { label:'Biscoreo', aliases:['Biscoreo'] },
     { label:'Oreo Dream', aliases:['Oreo Dream'] },
     { label:'Lotus Cloud', aliases:['Lotus Cloud'] },
     { label:'Fanfans', aliases:['Fanfans', 'Fan Fans'] },
@@ -15903,7 +15905,7 @@ function buildDeliveryInvoicePrintCSS() {
 
   // Retired variants are absent from new blank invoices but remain on historical reprints.
   function getInvoiceProductOrderForItems(invoiceItems = []) {
-    const retired = new Set(['cinnamonrolls', 'biscoreo']);
+    const retired = new Set(['cinnamonrolls']);
     const present = new Set((invoiceItems || []).map(item =>
       normalizeDonutVariantName(item?.variant_name || item?.product_name || item?.name || '')
     ));

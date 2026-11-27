@@ -56,7 +56,7 @@ const historicalExpected = ['Choco Balls', 'Matcha Pops', 'Almond Glitz', 'Fanfa
 const expected = [...historicalExpected]
 expected.splice(expected.indexOf('Shells') + 1, 0, 'Matcha Supreme')
 expected.splice(expected.indexOf('Giant Donut'), 0, 'M-Puff')
-const activeExpected = expected.filter(name => !['Cinnamon Rolls','Biscoreo'].includes(name))
+const activeExpected = expected.filter(name => name !== 'Cinnamon Rolls')
 const names = [...historicalExpected].reverse().map(name => name === 'Circlets' ? 'Glazed Circlets' : name === 'Bav. Midnight' ? 'Bavarian Midnight' : name)
 const invoice = { id: 'test-invoice', total_amount: 5406.4, paid_amount: 100,
   delivery_invoice_items: names.map((variant_name, i) => ({ id: `item-${i}`, variant_name,
