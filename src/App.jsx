@@ -15651,38 +15651,8 @@ function buildDeliveryInvoicePrintCSS() {
     const containerLabel = cleanText(invoice.container_type || 'Crates');
     const productionDispatchNote = getInvoiceProductionDispatchNote(invoice);
 
-    const rows = getInvoiceProductOrderForItems(items);
-
-    const getQty = item => safeNum(item?.delivered_quantity ?? item?.actual_quantity ?? item?.quantity, 0);
-    const getPrice = item => safeNum(item?.reseller_price ?? item?.unit_price ?? item?.price ?? item?.selling_price, 0);
-    const getAmount = item => {
-      const stored = safeNum(item?.total_price ?? item?.amount ?? item?.line_total, NaN);
-      if (Number.isFinite(stored)) return stored;
-      return getQty(item) * getPrice(item);
-    };
-
-    const findMatchingItems = row => {
-      if (!row.label) return [];
-      const aliases = row.aliases.map(normalize);
-      return items.filter(item => {
-        const itemName = normalize(item.variant_name || item.product_name || item.name || '');
-        return aliases.some(alias => itemName === alias || itemName.includes(alias) || alias.includes(itemName));
-      });
-    };
-
-    const productRowsHtml = rows.map(row => {
-      if (!row.label) {
-        return '<tr class="product-row"><td>&nbsp;</td><td></td><td></td><td></td><td></td></tr>';
-      }
-
-      const matched = findMatchingItems(row);
-      const qty = matched.reduce((sum, item) => sum + getQty(item), 0);
-      const first = matched[0] || null;
-      const price = first ? getPrice(first) : 0;
-      const amount = matched.reduce((sum, item) => sum + getAmount(item), 0);
-      const unsoldQty = matched.reduce((sum, item) => sum + getInvoiceItemUnsoldQuantity(invoice, item), 0);
-      const productLabel = seasonalBoxFor(row.label)?.name || row.label;
-
+    const lines = getOrderedInvoicePrintLines(invoice, items);
+    const productRowsHtml = lines.map(({ productLabel, qty, price, amount, unsoldQty }) => {
       return `<tr class="product-row">
         <td class="product-name">${escapeHtml(productLabel)}</td>
         <td class="number-cell">${qty ? qty.toLocaleString('en-PH') : ''}</td>
@@ -15692,10 +15662,7 @@ function buildDeliveryInvoicePrintCSS() {
       </tr>`;
     }).join('');
 
-    const computedTotal = rows.reduce((sum, row) => {
-      return sum + findMatchingItems(row).reduce((itemSum, item) => itemSum + getAmount(item), 0);
-    }, 0);
-
+    const computedTotal = lines.reduce((sum, line) => sum + line.amount, 0);
     const invoiceTotal = safeNum(invoice.total_amount, computedTotal || 0) || computedTotal;
 
     return `
@@ -15744,8 +15711,6 @@ function buildDeliveryInvoicePrintCSS() {
           </tr>
 
           ${productRowsHtml}
-
-          <tr class="blank-row"><td></td><td></td><td></td><td></td><td></td></tr>
 
           <tr class="footer-row">
             <td class="footer-label">${escapeHtml(containerLabel)} Used</td>
@@ -15903,23 +15868,24 @@ function buildDeliveryInvoicePrintCSS() {
   }
 
   // Retired variants are absent from new blank invoices but remain on historical reprints.
-  function getInvoiceProductOrderForItems(invoiceItems = []) {
-    const retired = new Set(['cinnamonrolls']);
-    const present = new Set((invoiceItems || []).map(item =>
-      normalizeDonutVariantName(item?.variant_name || item?.product_name || item?.name || '')
-    ));
-    return DELIVERY_INVOICE_PRODUCT_ORDER.filter(row => {
-      if (seasonalBoxFor(row.label)) return row.aliases.some(name => present.has(normalizeDonutVariantName(name)));
-      if (!retired.has(normalizeDonutVariantName(row.label))) return true;
-      return (row.aliases || [row.label]).some(alias => present.has(normalizeDonutVariantName(alias)));
+  function getOrderedInvoicePrintLines(invoice, items) {
+    const labels = new Map();
+    DELIVERY_INVOICE_PRODUCT_ORDER.forEach(row => {
+      const label = seasonalBoxFor(row.label)?.name || row.label;
+      [row.label, ...row.aliases].forEach(name => labels.set(normalizeDonutVariantName(name), label));
     });
-  }
-
-  function buildInvoiceProductTemplateFromGuide(invoiceItems = []) {
-    return getInvoiceProductOrderForItems(invoiceItems).map(row => ({
-      label: row.label,
-      aliases: row.aliases || [row.label]
-    }));
+    return sortDeliveryInvoiceItems(items).flatMap(item => {
+      const qty = safeNum(item?.delivered_quantity ?? item?.actual_quantity ?? item?.quantity, 0);
+      if (qty <= 0) return [];
+      const name = item.variant_name || item.product_name || item.name || '';
+      const price = safeNum(item.reseller_price ?? item.unit_price ?? item.price ?? item.selling_price, 0);
+      const stored = safeNum(item.total_price ?? item.amount ?? item.line_total, NaN);
+      return [{
+        productLabel: labels.get(normalizeDonutVariantName(name)) || name,
+        qty, price, amount: Number.isFinite(stored) ? stored : qty * price,
+        unsoldQty: getInvoiceItemUnsoldQuantity(invoice, item)
+      }];
+    });
   }
 
  function getDeliveryInvoicePrintData(invoice) {
@@ -15968,35 +15934,10 @@ function buildDeliveryInvoicePrintCSS() {
        reseller?.area
      ].map(cleanText).find(Boolean) || ''
 
-    const productTemplate = buildInvoiceProductTemplateFromGuide(items)
-
-   const getQty = item => safeNum(item?.delivered_quantity ?? item?.actual_quantity ?? item?.quantity, 0)
-   const getPrice = item => safeNum(item?.reseller_price ?? item?.unit_price ?? item?.price ?? item?.selling_price, 0)
-   const getAmount = item => {
-     const stored = safeNum(item?.total_price ?? item?.amount ?? item?.line_total, NaN)
-     if (Number.isFinite(stored)) return stored
-     return getQty(item) * getPrice(item)
-   }
-
-   const findMatchingItems = row => {
-     if (!row.label) return []
-     const aliases = row.aliases.map(normalize)
-     return items.filter(item => {
-       const itemName = normalize(item.variant_name || item.product_name || item.name || '')
-       return aliases.some(alias => itemName === alias || itemName.includes(alias) || alias.includes(itemName))
-     })
-   }
-
-   const productRows = productTemplate.map(row => {
-     if (!row.label) return { product:'', delivered:'', price:'', amount:'', unsold:'', _spacer:true }
-     const matched = findMatchingItems(row)
-     const qty = matched.reduce((sum, item) => sum + getQty(item), 0)
-     const first = matched[0] || null
-     const price = first ? getPrice(first) : 0
-     const amount = matched.reduce((sum, item) => sum + getAmount(item), 0)
-     const unsoldQty = matched.reduce((sum, item) => sum + getInvoiceItemUnsoldQuantity(invoice, item), 0)
+   const lines = getOrderedInvoicePrintLines(invoice, items)
+   const productRows = lines.map(({ productLabel, qty, price, amount, unsoldQty }) => {
      return {
-       product: row.label,
+       product: productLabel,
        delivered: qty ? qty.toLocaleString('en-PH') : '',
        price: price ? peso(price) : '',
        amount: amount ? peso(amount) : '',
@@ -16005,9 +15946,7 @@ function buildDeliveryInvoicePrintCSS() {
      }
    })
 
-   const computedTotal = productTemplate.reduce((sum, row) => {
-     return sum + findMatchingItems(row).reduce((itemSum, item) => itemSum + getAmount(item), 0)
-   }, 0)
+   const computedTotal = lines.reduce((sum, line) => sum + line.amount, 0)
    const invoiceTotal = safeNum(invoice?.total_amount, computedTotal || 0) || computedTotal
 
    return {
@@ -16144,7 +16083,6 @@ function buildDeliveryInvoicePrintCSS() {
       ], 280))
    })
 
-   rows.push(wordRow(widths.map(w => wordCell('', { width:w, align:'center', size:20 })), 40))
    rows.push(wordRow([
      wordCell(`${data.containerLabel} Used`, { width:widths[0], align:'center', bold:true, italic:true, size:20 }),
      wordCell(data.cratesUsed, { width:widths[1], align:'center', size:20 }),
