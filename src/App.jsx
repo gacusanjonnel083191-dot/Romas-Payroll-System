@@ -15759,8 +15759,7 @@ function buildDeliveryInvoicePrintCSS() {
             <td class="footer-label">${escapeHtml(containerLabel)} Cover</td>
             <td></td>
             <td class="total-label">TOTAL</td>
-            <td class="total-amount">${peso(invoiceTotal)}</td>
-            <td></td>
+            <td class="total-amount" colspan="2">${peso(invoiceTotal)}</td>
           </tr>
 
           <tr class="footer-row">
