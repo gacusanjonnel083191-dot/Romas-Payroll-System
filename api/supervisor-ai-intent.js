@@ -53,7 +53,7 @@ export default async function handler(req, res) {
     const local=localIntent(phrase)
     if (local) return reply(res, 200, {...local, interpreted_locally:true})
     const direct = process.env.OPENAI_API_KEY
-    const gateway = process.env.AI_GATEWAY_API_KEY || req.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN
+    const gateway = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN
     const credential = direct || gateway
     if (!credential) return reply(res, 503, { error:'Roma AI is not configured for this pilot.' })
     const quota=await fetch(`${SUPABASE_URL}/rest/v1/rpc/supervisor_ai_pilot_claim_model_call`, {
@@ -61,8 +61,8 @@ export default async function handler(req, res) {
     })
     if (!quota.ok) return reply(res, 503, { error:'Could not check the AI usage limit.' })
     if (await quota.json() !== true) return reply(res, 429, { error:'The five AI interpretations allowed today have been used. Clear requests still work without AI.' })
-    const model = direct ? (process.env.ROMA_AI_MODEL_FAST || 'gpt-5.6-luna')
-      : (process.env.ROMA_AI_GATEWAY_MODEL_FAST || 'openai/gpt-5.6-luna')
+    const model = direct ? (process.env.ROMA_AI_MODEL_FAST || 'gpt-4.1-nano')
+      : (process.env.ROMA_AI_GATEWAY_MODEL_FAST || 'openai/gpt-4.1-nano')
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 12000)
     let response
