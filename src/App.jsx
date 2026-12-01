@@ -38,6 +38,7 @@ import { getMotherAccountCratePool, summarizeCratesRecordedToday, isRepeatedAcco
 import { crateRequest } from './crateInventory.js'
 import RollingCartLoans from './RollingCartLoans.jsx'
 import EquipmentBuybackWorkspace from './features/equipmentBuyback/EquipmentBuybackWorkspace.jsx'
+import SupervisorAiPilot from './features/supervisorAi/SupervisorAiPilot.jsx'
 import SagsInternalTransfers from './SagsInternalTransfers.jsx'
 import { isSagsTransferSchemaMissing, sagsTransfersAsForecastDeliveries } from './sagsTransferForecast.js'
 import InvoicePaymentSources from './InvoicePaymentSources.jsx'
@@ -20634,6 +20635,10 @@ function canAccess(tab) {
 const role = normalizeAdminRole(adminRole)
 if (tab === 'customerOrders') return ONLINE_FORECAST_ENABLED && !!role
 if (tab === 'returnsMonitor' && canViewSherylReturns) return true
+ if (tab === 'supervisorAi') return !!(adminAuthUser?.id && adminAuthProfile?.is_active &&
+   String(adminAuthProfile.auth_user_id) === String(adminAuthUser.id) &&
+   ((adminAuthUser.id === 'a03bec87-2fc0-42e2-bd8c-63fb01cbe8a8' && role === 'supervisor') ||
+    (adminAuthUser.id === '59d5c160-a49c-4fa4-8661-acc05435241e' && role === 'owner')))
 if (tab === 'sales' && (invoiceDeletionAccess.can_request || invoiceDeletionAccess.can_review)) return true
 if (role === 'owner') return true
  if (role === 'manager') return ['dashboard','tomorrowForecast','attendance','employees','schedule','holidays','leaveRequests','overtime','disputes','announcements','auditTrail','contracts','inventory','crates','sops','recipes','sales','analytics','foundation','franchise','posMonitor'].includes(tab)
@@ -35735,6 +35740,7 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
  if (adminMode) {
  const pendingInvoiceDeletionRequests = (invoiceDeletionRequests || []).filter(request => request.status === 'pending')
  const SECTIONS = [
+ { key:'supervisorAi', icon:'✨', label:'Supervisor AI Pilot', tabs:[{key:'supervisorAi',label:'Requests & Approvals'}], roles:['owner','supervisor'] },
  { key:'posMonitor', icon:<img src="/icons/pos-machine.svg" alt="" style={{width:18,height:18,objectFit:'contain'}} />, label:'SAGS POS', tabs:[{key:'posMonitor',label:'Outlet POS Monitor'}], roles:['owner','manager','pos_admin','hr','payroll','supervisor','asst_supervisor'] },
  { key:'dashboard', icon:'\uD83C\uDFE0', label:'Dashboard',
  tabs:[{key:'dashboard',label:'Overview'}],
@@ -35791,7 +35797,7 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
  tabs:[{key:'franchise',label:'Franchise'}],
  roles:['owner'] },
  ]
- const visibleSections = SECTIONS.filter(s => (s.key !== 'customerOrders' || ONLINE_FORECAST_ENABLED) && (s.roles.includes(adminRole||'owner') || (s.key === 'sales' && (invoiceDeletionAccess.can_request || invoiceDeletionAccess.can_review)) || (s.key === 'returnsMonitor' && canViewSherylReturns)))
+ const visibleSections = SECTIONS.filter(s => (s.key !== 'customerOrders' || ONLINE_FORECAST_ENABLED) && (s.key !== 'supervisorAi' || canAccess('supervisorAi')) && (s.roles.includes(adminRole||'owner') || (s.key === 'sales' && (invoiceDeletionAccess.can_request || invoiceDeletionAccess.can_review)) || (s.key === 'returnsMonitor' && canViewSherylReturns)))
  const currentSection = visibleSections.find(s => s.tabs.some(t => t.key === activeTab)) || visibleSections[0]
  const visibleSubTabs = currentSection.tabs.filter(t => t.key === 'documents' || canAccess(t.key))
  const adminDataDenseTabs = new Set(['posMonitor','tomorrowForecast','attendance','payroll','payrollHistory','remittance','dtr','bankDisbursement','inventory','sales','analytics','payablesMain'])
@@ -42029,6 +42035,8 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  })()}
  </div>
  )}
+
+ {activeTab==='supervisorAi' && canAccess('supervisorAi') && <SupervisorAiPilot supabase={supabase} authUserId={adminAuthUser.id} publicKey={supabaseKey} />}
 
  {/* INVENTORY */}
  {activeTab==='inventory' && (
