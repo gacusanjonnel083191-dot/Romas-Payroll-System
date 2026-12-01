@@ -40,7 +40,7 @@ test('Arlyn-only drafts, exact owner approval, stale stock and attendance guards
       create policy fixture_staff_documents on public.company_document_records for select to authenticated using(true);
       create table public.purchase_orders(id uuid primary key default gen_random_uuid(),po_number text,supplier_id uuid,supplier_name text,payment_terms text,status text,notes text,total_amount numeric);
       create table public.purchase_order_items(id uuid primary key default gen_random_uuid(),po_id uuid,item_id uuid,item_name text,unit text,current_stock numeric,order_qty numeric,unit_price numeric,total_price numeric);`)
-    await db.exec(await readFile(new URL('../supabase/migrations/20261201090000_supervisor_ai_pilot.sql',import.meta.url),'utf8'))
+    await db.exec(await readFile(new URL('../supabase/migrations/20261201041420_supervisor_ai_pilot.sql',import.meta.url),'utf8'))
     const as = async id => db.query('select set_config($1,$2,false)', ['test.uid',id])
     const submit = async (kind,payload) => (await db.query('select public.supervisor_ai_pilot_submit($1,$2::jsonb) id',[kind,JSON.stringify(payload)])).rows[0].id
     const review = async (id,decision,payload=null) => (await db.query('select public.supervisor_ai_pilot_review($1,$2,$3::jsonb,$4) result',[id,decision,payload&&JSON.stringify(payload),null])).rows[0].result
