@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8')
-const migration=readFileSync(new URL('../supabase/migrations/20261102010000_production_overtime_supervisor_owner_approval.sql',import.meta.url),'utf8')
+const migration=readFileSync(new URL('../supabase/migrations/20261201010000_owner_direct_overtime.sql',import.meta.url),'utf8')
 
 test('overtime requires a specific free-text reason; unrelated meal-break form retained',()=>{
  assert.match(app,/Describe the actual work performed during overtime/)
@@ -14,25 +14,12 @@ test('overtime requires a specific free-text reason; unrelated meal-break form r
  assert.match(migration,/OT_SPECIFIC_REASON_REQUIRED/)
 })
 
-test('production review forwards without payroll approval',()=>{
- const start=app.indexOf('async function forwardProductionOvertimeToOwner(req)')
- const end=app.indexOf('async function approveTimeAdj(req)',start)
- assert.ok(start>=0&&end>start)
- const forward=app.slice(start,end)
- assert.match(forward,/supervisor_reviewed_by:adminAuthUser\.id/)
- assert.match(forward,/\.eq\('status','pending'\)/)
- assert.doesNotMatch(forward,/status:'approved'/)
- assert.doesNotMatch(forward,/overtime_approved:true/)
- assert.match(migration,/status in \('pending', 'rejected'\)/)
-})
-
-test('owner cannot finalize production OT without persisted supervisor verification',()=>{
- assert.match(app,/isProductionOT&&\(!isOwnerRole\|\|!req\.supervisor_reviewed_by\|\|!req\.supervisor_reviewed_at\)/)
- assert.match(app,/\.select\('supervisor_reviewed_by,supervisor_reviewed_at'\)/)
- assert.match(app,/!reviewProof\?\.supervisor_reviewed_by\|\|!reviewProof\?\.supervisor_reviewed_at/)
- assert.match(migration,/OWNER_FINAL_APPROVAL_REQUIRED/)
- assert.match(migration,/old\.supervisor_reviewed_by = actor_id/)
- assert.match(app,/OWNER FINAL APPROVE/)
+test('all pending OT goes to the owner without a supervisor prerequisite',()=>{
+ assert.match(app,/const canReviewRequest=!isOvertimeRequest\|\|isOwnerRole/)
+ assert.match(app,/isOvertimeRequest\?'AWAITING OWNER'/)
+ assert.doesNotMatch(app,/forwardProductionOvertimeToOwner|reviewProofError/)
+ assert.match(migration,/Only the owner may review overtime/)
+ assert.doesNotMatch(migration,/e\.department/)
 })
 
 test('existing payroll calculation remains approved-status only',()=>{

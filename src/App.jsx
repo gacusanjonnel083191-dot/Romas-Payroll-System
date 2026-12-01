@@ -3811,10 +3811,17 @@ const DOCUMENT_BATCH1A_FORMS = [
     ]
    },
    {
-    "key": "compensationStatement",
-    "label": "Compensation Statement (Optional)",
+    "key": "employeeAddress",
+    "label": "Employee Address",
     "type": "textarea",
-    "placeholder": "Leave blank unless the employee specifically requests it and the authorized signatory approves its inclusion.",
+    "placeholder": "Enter the employee's current/residential address",
+    "span": "full"
+   },
+   {
+    "key": "compensationStatement",
+    "label": "Compensation",
+    "type": "text",
+    "placeholder": "Example: ₱610/day or ₱18,000/month",
     "span": "full"
    },
    {
@@ -20477,7 +20484,7 @@ async function openEmployeeTimeAdjustmentFilingPanel(requestType) {
    return
   }
   alert(otRequestType === 'overtime'
-   ? `Overtime request filed for the system-locked actual range ${formatClockTimeForDisplay(lockedOTFrom)} to ${formatClockTimeForDisplay(lockedOTTo)}. ${safeNum(preview?.rangeValidation?.filedRawMinutes, exactMinutes)} actual minute(s) convert to ${exactMinutes} payable minute(s) under the attendance-date OT policy, under attendance date ${canonicalAttendanceDate}.${canonicalAttendanceDate !== otRequestDate ? ` Your selected date ${otRequestDate} was correctly matched to the previous-day overnight shift.` : ''} OT To is capped at the actual Time Out. The request awaits supervisor verification for production employees and owner final approval before payroll.`
+   ? `Overtime request filed for the system-locked actual range ${formatClockTimeForDisplay(lockedOTFrom)} to ${formatClockTimeForDisplay(lockedOTTo)}. ${safeNum(preview?.rangeValidation?.filedRawMinutes, exactMinutes)} actual minute(s) convert to ${exactMinutes} payable minute(s) under the attendance-date OT policy, under attendance date ${canonicalAttendanceDate}.${canonicalAttendanceDate !== otRequestDate ? ` Your selected date ${otRequestDate} was correctly matched to the previous-day overnight shift.` : ''} OT To is capped at the actual Time Out. The request awaits owner approval before payroll.`
    : `No Meal Break review filed for ${canonicalAttendanceDate}. Payroll remains held until the continuous work is approved or the missing break punch is corrected.`
   )
   setOtRequestReason('')
@@ -25792,28 +25799,7 @@ This fills the missing legacy From/To audit data and normalizes the saved reques
  async function confirmNoMealBreakFromExistingTimeAdj() {
  showToast('New No Meal Break filings are no longer allowed.', 'red')
  }
- async function forwardProductionOvertimeToOwner(req){
- if(normalizedAdminRole!=='supervisor'||!adminAuthUser?.id){showToast('Only the signed-in production supervisor may verify overtime.','red');return}
- const note=String(adjAdminReason[req.id]||'').trim()
- if(note.length<10){showToast('Enter what you verified (at least 10 characters).','red');return}
- const emp=employees.find(e=>String(e.id)===String(req.employee_id))
- if(String(req.request_type||'').toLowerCase()!=='overtime'||String(emp?.department||'').trim().toLowerCase()!=='production'){showToast('Only production overtime can be forwarded.','red');return}
- if(req.status!=='pending'||req.supervisor_reviewed_at){showToast('This request is no longer awaiting supervisor review. Refresh.','orange');return}
- const validation=await getTimeAdjAdminValidation(req)
- if(!validation?.canApprove){showToast('Cannot verify this overtime: '+(validation?.message||'Correct the attendance record.'),'red');return}
- const {data,error}=await supabase.from('time_adjustment_requests')
-  .update({supervisor_reviewed_by:adminAuthUser.id,supervisor_reviewed_name:currentAdminLabel,supervisor_reviewed_at:new Date().toISOString(),supervisor_review_note:note})
-  .eq('id',req.id).eq('status','pending').is('supervisor_reviewed_at',null)
-  .select('id,supervisor_reviewed_by,supervisor_reviewed_name,supervisor_reviewed_at,supervisor_review_note').maybeSingle()
- if(error){showToast('Supervisor review failed: '+error.message,'red');return}
- if(!data){showToast('Request changed. Refresh the queue.','orange');return}
- setTimeAdjRequests(prev=>prev.map(r=>r.id===req.id?{...r,...data}:r))
- setAdjAdminReason(prev=>({...prev,[req.id]:''}))
- await logAudit('PRODUCTION OT VERIFIED BY SUPERVISOR',currentAdminLabel,req.employee_name,`${req.attendance_date} | ${req.minutes} requested minutes | ${note} | Awaiting owner final approval`)
- await createNotification(req.employee_id,req.employee_name,'overtime','Overtime Awaiting Owner',`Your production OT on ${req.attendance_date} has supervisor verification and awaits the owner. It is not yet payable.`)
- showToast('Supervisor verification saved. Awaiting owner approval; payroll remains unchanged.')
-}
-async function approveTimeAdj(req) {
+ async function approveTimeAdj(req) {
  if (req.request_type === 'meal_break' && !usesShortShiftMealPolicy(req.attendance_date)) { showToast('No Meal Break review is available only from October 11, 2026.', 'red'); return }
  if (timeAdjApprovalLockRef.current) {
   showToast('Another attendance approval is already being processed. Please wait for it to finish before approving another request.', 'orange')
@@ -25824,9 +25810,7 @@ async function approveTimeAdj(req) {
  const reviewNote = adjAdminReason[req.id]||''
  const requestedAttendanceDate = String(req.attendance_date || '').slice(0,10)
  const requestType = String(req.request_type || '').toLowerCase()
- const prodEmployee=employees.find(x=>String(x.id)===String(req.employee_id))
- const isProductionOT=requestType==='overtime'&&String(prodEmployee?.department||'').trim().toLowerCase()==='production'
- if(isProductionOT&&(!isOwnerRole||!req.supervisor_reviewed_by||!req.supervisor_reviewed_at)){showToast('Production OT requires supervisor verification and owner final approval.','red');return}
+ if(requestType==='overtime'&&!isOwnerRole){showToast('Only the owner may review overtime.','red');return}
  if (requestType === 'undertime') {
   showToast(`Undertime is deducted automatically from verified attendance in ${UNDERTIME_BLOCK_MINUTES}-minute blocks. Legacy UT records are audit-only and cannot be approved.`, 'orange')
   return
@@ -25852,17 +25836,6 @@ async function approveTimeAdj(req) {
  if (String(freshRequest.status || '').toLowerCase() !== 'pending') {
   showToast(`Approval blocked: this request is already ${String(freshRequest.status || 'processed').toLowerCase()}. Refresh the OT / Break list.`, 'red')
   return
- }
-
- if(isProductionOT){
-  const {data:reviewProof,error:reviewProofError}=await supabase
-   .from('time_adjustment_requests')
-   .select('supervisor_reviewed_by,supervisor_reviewed_at')
-   .eq('id',req.id).maybeSingle()
-  if(reviewProofError||!reviewProof?.supervisor_reviewed_by||!reviewProof?.supervisor_reviewed_at){
-   showToast('Owner approval blocked: supervisor verification is not saved, or the approval database migration has not been installed.','red')
-   return
-  }
  }
 
  let validation
@@ -26163,12 +26136,14 @@ async function approveTimeAdj(req) {
  }
 
  async function resolveTimeAdjToNextCutoff(req) {
+ if(String(req?.request_type||'').toLowerCase()==='overtime'&&!isOwnerRole){showToast('Only the owner may review overtime.','red');return}
+
  if (!requireOwnerOrPayrollAction('resolve a released-period attendance request to the next cutoff')) return
  const actionKey = `time_adj_carry_forward_${req?.id}`
  if (!req?.id || processingItems[actionKey]) return
  const reviewNote = String(adjAdminReason[req.id] || '').trim()
  if (!reviewNote) {
-  showToast('Enter the verification, supervisor confirmation, and business reason before resolving this request.', 'red')
+  showToast('Enter the verification and business reason before resolving this request.', 'red')
   return
  }
 
@@ -26290,23 +26265,7 @@ async function approveTimeAdj(req) {
  const reason = adjAdminReason[req.id]
  if (!reason?.trim()) { showToast('Please enter a reason for rejection.','red'); return }
  const requestType = String(req.request_type || '').toLowerCase()
- const emp=employees.find(x=>String(x.id)===String(req.employee_id))
- const prod=requestType==='overtime'&&String(emp?.department||'').trim().toLowerCase()==='production'
- if(prod&&normalizedAdminRole==='supervisor'){
-  if(req.status!=='pending'||req.supervisor_reviewed_at||String(reason).trim().length<10){showToast('Supervisor may only reject an unreviewed pending production OT with a specific 10+ character reason.','red');return}
-  const {data,error}=await supabase.from('time_adjustment_requests')
-   .update({status:'rejected',reviewed_by:currentAdminLabel,reviewed_at:new Date().toISOString(),admin_reason:String(reason).trim()})
-   .eq('id',req.id).eq('status','pending').is('supervisor_reviewed_at',null).select('id').maybeSingle()
-  if(error){showToast('Supervisor rejection failed: '+error.message,'red');return}
-  if(!data){showToast('Request changed. Refresh.','orange');return}
-  await logAudit('PRODUCTION OT REJECTED BY SUPERVISOR',currentAdminLabel,req.employee_name,`${req.attendance_date} | ${String(reason).trim()}`)
-  await createNotification(req.employee_id,req.employee_name,'overtime','Overtime Rejected',`Your OT for ${req.attendance_date} was rejected by your supervisor: ${String(reason).trim()}`)
-  setTimeAdjRequests(prev=>prev.filter(r=>r.id!==req.id))
-  showToast('Production overtime rejected by supervisor.','red')
-  return
- }
- if(prod&&!isOwnerRole){showToast('Only the production supervisor or owner may reject this overtime.','red');return}
-
+ if(requestType==='overtime'&&!isOwnerRole){showToast('Only the owner may review overtime.','red');return}
  let sourceDate = String(req.attendance_date || '').slice(0,10)
  let sourceLogIds = []
  try {
@@ -26334,8 +26293,7 @@ async function approveTimeAdj(req) {
 }
 
  async function voidTimeAdj(req) {
- const emp=employees.find(x=>String(x.id)===String(req.employee_id))
- if(String(req.request_type||'').toLowerCase()==='overtime'&&String(emp?.department||'').trim().toLowerCase()==='production'&&!isOwnerRole){showToast('Only the owner can void or undo production overtime.','red');return}
+ if(String(req.request_type||'').toLowerCase()==='overtime'&&!isOwnerRole){showToast('Only the owner may review overtime.','red');return}
  const reason = adjAdminReason[req.id]
  if (!reason?.trim()) { showToast('Please enter the reason for voiding or undoing this attendance record.', 'red'); return }
  const requestType = String(req.request_type || '').toLowerCase()
@@ -35981,7 +35939,8 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
        employmentStartDate:employee.hire_date || '',
        employmentEndDate:'',
        positionTitle:employee.position || '',
-       assignedDepartment:employee.department || ''
+       assignedDepartment:employee.department || '',
+       employeeAddress:employee.address || employee.home_address || employee.residential_address || employee.current_address || ''
       }
      }
     }
@@ -36910,7 +36869,380 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
   return cleaned || 'Certificate'
  }
 
- const buildCertificateOfEmploymentHtml = ({ form, values = documentFormDraft, record = null, wordMode = false }) => {
+ const COE_SIGNATURE_BUCKET = 'coe-signatures'
+ const COE_SIGNATURE_FINAL_STATES = ['signed','released']
+ const COE_HASH_FIELDS = ['employeeName','employeeCode','employmentStatus','employmentStartDate','employmentEndDate','positionTitle','assignedDepartment','addressee','certificatePurpose','compensationStatement','additionalCertification','signatoryTitle']
+ const COE_HASH_FIELDS_WITH_ADDRESS = ['employeeName','employeeCode','employmentStatus','employmentStartDate','employmentEndDate','positionTitle','assignedDepartment','employeeAddress','addressee','certificatePurpose','compensationStatement','additionalCertification','signatoryTitle']
+
+ const coeEsc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[ch]))
+ const coeNormalizeRpcJson = value => Array.isArray(value) ? (value[0] ?? null) : value
+ const coeUpdateLocalStatus = (recordId, status) => {
+  try {
+   if (typeof setCompanyDocumentRecords === 'function') {
+    setCompanyDocumentRecords(prev => (prev || []).map(row => String(row.id) === String(recordId) ? { ...row, status } : row))
+   }
+  } catch(_) {}
+ }
+ const coeFormatSignedAt = value => {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return String(value)
+  return date.toLocaleString('en-PH', { timeZone:'Asia/Manila', month:'long', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' })
+ }
+ const coeBlobToDataUrl = blob => new Promise((resolve, reject) => {
+  const reader = new FileReader()
+  reader.onload = () => resolve(String(reader.result || ''))
+  reader.onerror = () => reject(reader.error || new Error('Unable to read signature image.'))
+  reader.readAsDataURL(blob)
+ })
+ const coeDownloadSignatureBlob = async path => {
+  const cleanPath = String(path || '').trim()
+  if (!cleanPath) throw new Error('No e-signature image is attached to this COE.')
+  const { data, error } = await supabase.storage.from(COE_SIGNATURE_BUCKET).download(cleanPath)
+  if (error) throw error
+  return data
+ }
+ const coeDownloadSignatureDataUrl = async path => coeBlobToDataUrl(await coeDownloadSignatureBlob(path))
+
+ const coeGetHashPayload = ({ values = {}, record = null } = {}) => {
+  const cf = values?.customFields || values || {}
+  const fields = {}
+  const hashFields = Object.prototype.hasOwnProperty.call(cf, 'employeeAddress') ? COE_HASH_FIELDS_WITH_ADDRESS : COE_HASH_FIELDS
+  hashFields.forEach(key => { fields[key] = String(cf?.[key] ?? values?.[key] ?? '').trim() })
+  return {
+   formKey:CERTIFICATE_OF_EMPLOYMENT_FORM_KEY,
+   documentRecordId:record?.id ? String(record.id) : '',
+   referenceNo:String(record?.reference_no || record?.document_no || values?.documentNo || '').trim(),
+   employeeId:String(record?.employee_id || values?.employeeId || '').trim(),
+   fields
+  }
+ }
+ const coeComputeDocumentHash = async ({ values = {}, record = null } = {}) => {
+  if (!globalThis.crypto?.subtle) throw new Error('Secure browser hashing is unavailable. Please use the app over HTTPS in a modern browser.')
+  const payload = JSON.stringify(coeGetHashPayload({ values, record }))
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload))
+  return Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, '0')).join('')
+ }
+
+ const coeGetWorkflowState = async documentRecordId => {
+  if (!documentRecordId) return null
+  const { data, error } = await supabase.rpc('get_coe_signature_state', { p_document_record_id:String(documentRecordId) })
+  if (error) throw error
+  return coeNormalizeRpcJson(data)
+ }
+ const coeGetMySignatureProfile = async () => {
+  const { data, error } = await supabase.rpc('get_my_coe_signatory_profile')
+  if (error) throw error
+  return coeNormalizeRpcJson(data)
+ }
+ const coeGetActiveSignatories = async () => {
+  const { data, error } = await supabase.rpc('list_active_coe_signatories')
+  if (error) throw error
+  return Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : [])
+ }
+ const coeLoadSavedRecord = async documentRecordId => {
+  const { data, error } = await supabase.from('company_document_records').select('*').eq('id', String(documentRecordId)).single()
+  if (error) throw error
+  return data
+ }
+
+ const coeOpenModal = ({ title, subtitle = '', width = '920px' } = {}) => {
+  const existing = document.getElementById('coe-esign-modal-root')
+  if (existing) existing.remove()
+  const root = document.createElement('div')
+  root.id = 'coe-esign-modal-root'
+  root.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(10,10,20,.62);display:flex;align-items:flex-start;justify-content:center;padding:28px 14px;overflow:auto;'
+  const panel = document.createElement('div')
+  panel.style.cssText = `width:min(${width},96vw);max-height:calc(100vh - 56px);overflow:auto;background:#fff;border-radius:14px;box-shadow:0 22px 65px rgba(0,0,0,.28);border:1px solid #ddd;`
+  panel.innerHTML = `<div style="position:sticky;top:0;z-index:2;background:#fff;border-bottom:1px solid #eee;padding:16px 18px;display:flex;gap:12px;align-items:flex-start;justify-content:space-between"><div><div style="font-size:18px;font-weight:900;color:#1a1a2e">${coeEsc(title || 'COE E-Signature')}</div>${subtitle ? `<div style="font-size:12px;color:#666;margin-top:4px">${coeEsc(subtitle)}</div>` : ''}</div><button type="button" data-coe-close style="border:0;background:#f2f2f2;border-radius:8px;padding:8px 11px;font-weight:800;cursor:pointer">CLOSE</button></div><div data-coe-body style="padding:18px"></div>`
+  root.appendChild(panel)
+  document.body.appendChild(root)
+  const close = () => root.remove()
+  root.addEventListener('click', event => { if (event.target === root || event.target.closest('[data-coe-close]')) close() })
+  return { root, panel, body:panel.querySelector('[data-coe-body]'), close }
+ }
+ const coeActionButton = (label, variant = 'dark') => {
+  const palette = variant === 'red' ? '#CA1B1B' : variant === 'gold' ? '#9b7900' : variant === 'muted' ? '#666' : '#1A1A2E'
+  return `<button type="button" style="border:0;background:${palette};color:#fff;border-radius:9px;padding:10px 14px;font-weight:900;cursor:pointer">${coeEsc(label)}</button>`
+ }
+
+ const coeInvalidateChangedSignature = async ({ record, values, state, currentHash }) => {
+  if (!record?.id || !state || !COE_SIGNATURE_FINAL_STATES.includes(String(state.state || '').toLowerCase())) return state
+  if (!state.document_hash || state.document_hash === currentHash) return state
+  const { data, error } = await supabase.rpc('invalidate_coe_signature_if_changed', {
+   p_document_record_id:String(record.id),
+   p_current_document_hash:currentHash
+  })
+  if (error) throw error
+  const next = coeNormalizeRpcJson(data) || { ...state, state:'draft' }
+  coeUpdateLocalStatus(record.id, 'Draft')
+  return next
+ }
+
+ const coePrepareRenderContext = async ({ values, record, requireSigned = false } = {}) => {
+  if (!record?.id) {
+   if (requireSigned) throw new Error('Save this COE first, then send it for e-signature before final printing or downloading.')
+   return { signatureState:null, draftWatermark:true }
+  }
+  let state = await coeGetWorkflowState(record.id)
+  const currentHash = await coeComputeDocumentHash({ values, record })
+  state = await coeInvalidateChangedSignature({ record, values, state, currentHash })
+  const finalState = COE_SIGNATURE_FINAL_STATES.includes(String(state?.state || '').toLowerCase())
+  const hashMatches = !!state?.document_hash && state.document_hash === currentHash
+  if (!finalState || !hashMatches) {
+   if (requireSigned) {
+    const label = String(state?.state || 'draft').replace(/_/g, ' ')
+    throw new Error(`This COE is ${label} and cannot be issued as a final document until an authorized signatory signs the current version.`)
+   }
+   return { signatureState:state, draftWatermark:true }
+  }
+  const signatureImageDataUrl = await coeDownloadSignatureDataUrl(state.signed_signature_path)
+  return { signatureState:{ ...state, signature_image_data_url:signatureImageDataUrl }, draftWatermark:false }
+ }
+
+ const openCoeSignatureProfile = async () => {
+  try {
+   const profile = await coeGetMySignatureProfile()
+   if (!profile?.authorized) {
+    showToast('Your account is not enabled as an authorized COE signatory. Ask the Owner to enable it in Signatory Settings.', 'red')
+    return
+   }
+   const modal = coeOpenModal({ title:'My COE E-Signature', subtitle:'Draw or upload your signature. It is used only when you actively approve a COE.', width:'720px' })
+   modal.body.innerHTML = `<div style="background:#fff8d9;border:1px solid #edd56b;border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:12px;color:#5c4a00"><strong>Security:</strong> saving a signature here does not automatically sign documents. Every COE still requires your explicit approval.</div><canvas data-coe-signature-canvas width="1200" height="360" style="display:block;width:100%;height:180px;border:2px dashed #bbb;border-radius:10px;background:#fff;touch-action:none"></canvas><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><label style="display:inline-flex;align-items:center;background:#f2f2f2;border-radius:9px;padding:9px 12px;font-weight:800;cursor:pointer">UPLOAD IMAGE<input data-coe-signature-file type="file" accept="image/png,image/jpeg,image/webp" style="display:none"></label><button data-coe-signature-clear type="button" style="border:0;background:#666;color:#fff;border-radius:9px;padding:9px 12px;font-weight:800;cursor:pointer">CLEAR</button><button data-coe-signature-save type="button" style="border:0;background:#CA1B1B;color:#fff;border-radius:9px;padding:9px 14px;font-weight:900;cursor:pointer">SAVE E-SIGNATURE</button></div><div style="font-size:11px;color:#777;margin-top:9px">PNG, JPEG, or WEBP; maximum 2 MB. Uploaded images are converted to PNG.</div>`
+   const canvas = modal.body.querySelector('[data-coe-signature-canvas]')
+   const ctx = canvas.getContext('2d')
+   ctx.lineWidth = 5
+   ctx.lineCap = 'round'
+   ctx.lineJoin = 'round'
+   ctx.strokeStyle = '#111'
+   const clearCanvas = () => ctx.clearRect(0, 0, canvas.width, canvas.height)
+   const drawBlob = async blob => {
+    const url = URL.createObjectURL(blob)
+    try {
+     const image = new Image()
+     await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = url })
+     clearCanvas()
+     const scale = Math.min(canvas.width / image.width, canvas.height / image.height)
+     const width = image.width * scale
+     const height = image.height * scale
+     ctx.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height)
+    } finally { URL.revokeObjectURL(url) }
+   }
+   if (profile.signature_profile_path) {
+    try { await drawBlob(await coeDownloadSignatureBlob(profile.signature_profile_path)) } catch(_) {}
+   }
+   let drawing = false
+   let last = null
+   const point = event => {
+    const rect = canvas.getBoundingClientRect()
+    return { x:(event.clientX - rect.left) * (canvas.width / rect.width), y:(event.clientY - rect.top) * (canvas.height / rect.height) }
+   }
+   canvas.addEventListener('pointerdown', event => { drawing = true; last = point(event); canvas.setPointerCapture?.(event.pointerId) })
+   canvas.addEventListener('pointermove', event => { if (!drawing) return; const next = point(event); ctx.beginPath(); ctx.moveTo(last.x,last.y); ctx.lineTo(next.x,next.y); ctx.stroke(); last = next })
+   const stop = () => { drawing = false; last = null }
+   canvas.addEventListener('pointerup', stop); canvas.addEventListener('pointercancel', stop); canvas.addEventListener('pointerleave', stop)
+   modal.body.querySelector('[data-coe-signature-clear]').onclick = clearCanvas
+   modal.body.querySelector('[data-coe-signature-file]').onchange = async event => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (file.size > 2 * 1024 * 1024) { showToast('Signature image must be 2 MB or smaller.', 'red'); return }
+    if (!['image/png','image/jpeg','image/webp'].includes(file.type)) { showToast('Use PNG, JPEG, or WEBP for the signature.', 'red'); return }
+    try { await drawBlob(file) } catch(error) { showToast('Unable to load signature image: ' + (error?.message || error), 'red') }
+   }
+   modal.body.querySelector('[data-coe-signature-save]').onclick = async event => {
+    const button = event.currentTarget
+    button.disabled = true
+    try {
+     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png', 0.95))
+     if (!blob || blob.size < 250) throw new Error('Draw or upload a signature before saving.')
+     const path = `profiles/${profile.admin_user_id}/signature.png`
+     const { error:uploadError } = await supabase.storage.from(COE_SIGNATURE_BUCKET).upload(path, blob, { contentType:'image/png', upsert:true, cacheControl:'0' })
+     if (uploadError) throw uploadError
+     const { error:profileError } = await supabase.rpc('set_my_coe_signature_profile', { p_signature_profile_path:path })
+     if (profileError) throw profileError
+     showToast('Your COE e-signature profile was saved.')
+     modal.close()
+    } catch(error) { showToast('Failed to save e-signature: ' + (error?.message || error), 'red') }
+    finally { button.disabled = false }
+   }
+  } catch(error) { showToast('Unable to open e-signature profile: ' + (error?.message || error), 'red') }
+ }
+
+ const openCoeSignatorySettings = async () => {
+  if (!isOwnerRole) { showToast('Only the Owner can manage authorized COE signatories.', 'red'); return }
+  try {
+   const { data, error } = await supabase.rpc('list_coe_signatory_candidates')
+   if (error) throw error
+   const items = Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : [])
+   const modal = coeOpenModal({ title:'COE Authorized Signatories', subtitle:'Only enabled accounts can save a signature and approve COEs.', width:'820px' })
+   if (!items.length) { modal.body.innerHTML = '<div style="color:#666">No active admin accounts were found.</div>'; return }
+   modal.body.innerHTML = `<div style="display:grid;gap:10px">${items.map(item => `<div data-coe-candidate="${coeEsc(item.admin_user_id)}" style="display:grid;grid-template-columns:minmax(180px,1fr) minmax(170px,1fr) auto;gap:10px;align-items:center;border:1px solid #e5e5e5;border-radius:10px;padding:11px"><div><strong>${coeEsc(item.admin_name || 'Admin')}</strong><div style="font-size:11px;color:#777">${coeEsc(item.admin_role || '')}</div></div><input data-coe-title value="${coeEsc(item.signatory_title || 'Authorized Signatory')}" placeholder="Signatory title" style="border:1px solid #bbb;border-radius:8px;padding:9px"><label style="font-size:12px;font-weight:800;display:flex;gap:7px;align-items:center"><input data-coe-enabled type="checkbox" ${item.authorized ? 'checked' : ''}> AUTHORIZED</label></div>`).join('')}</div><div style="margin-top:14px;display:flex;justify-content:flex-end"><button data-coe-save-settings type="button" style="border:0;background:#CA1B1B;color:#fff;border-radius:9px;padding:10px 15px;font-weight:900;cursor:pointer">SAVE SETTINGS</button></div>`
+   modal.body.querySelector('[data-coe-save-settings]').onclick = async event => {
+    const button = event.currentTarget
+    button.disabled = true
+    try {
+     for (const row of modal.body.querySelectorAll('[data-coe-candidate]')) {
+      const adminUserId = row.getAttribute('data-coe-candidate')
+      const enabled = !!row.querySelector('[data-coe-enabled]')?.checked
+      const title = String(row.querySelector('[data-coe-title]')?.value || 'Authorized Signatory').trim()
+      const { error:saveError } = await supabase.rpc('set_coe_authorized_signatory', { p_admin_user_id:adminUserId, p_enabled:enabled, p_signatory_title:title })
+      if (saveError) throw saveError
+     }
+     showToast('COE authorized signatory settings saved.')
+     modal.close()
+    } catch(error) { showToast('Failed to save signatory settings: ' + (error?.message || error), 'red') }
+    finally { button.disabled = false }
+   }
+  } catch(error) { showToast('Unable to load COE signatory settings: ' + (error?.message || error), 'red') }
+ }
+
+ const sendCoeForSignature = async record => {
+  try {
+   if (!record?.id) throw new Error('Save this COE before sending it for signature.')
+   const values = getSavedDocumentValues(record)
+   const signatories = await coeGetActiveSignatories()
+   if (!signatories.length) throw new Error('No authorized COE signatory is configured. The Owner must enable at least one signatory first.')
+   const modal = coeOpenModal({ title:'Send COE for E-Signature', subtitle:`${record.reference_no || record.document_no || 'COE'} • ${record.employee_name || ''}`, width:'620px' })
+   modal.body.innerHTML = `<label style="display:block;font-size:12px;font-weight:900;margin-bottom:6px">AUTHORIZED SIGNATORY</label><select data-coe-signatory style="width:100%;border:1px solid #bbb;border-radius:9px;padding:11px;background:#fff">${signatories.map(item => `<option value="${coeEsc(item.admin_user_id)}">${coeEsc(item.admin_name)} — ${coeEsc(item.signatory_title || 'Authorized Signatory')}</option>`).join('')}</select><div style="background:#f7f7f8;border-radius:9px;padding:10px 12px;margin-top:12px;font-size:12px;color:#555">The current COE content will be fingerprinted. Any material change after signing invalidates the signature and requires a new approval.</div><div style="display:flex;justify-content:flex-end;margin-top:14px"><button data-coe-send type="button" style="border:0;background:#CA1B1B;color:#fff;border-radius:9px;padding:10px 15px;font-weight:900;cursor:pointer">SEND FOR SIGNATURE</button></div>`
+   modal.body.querySelector('[data-coe-send]').onclick = async event => {
+    const button = event.currentTarget
+    button.disabled = true
+    try {
+     const signatoryId = modal.body.querySelector('[data-coe-signatory]')?.value
+     const documentHash = await coeComputeDocumentHash({ values, record })
+     const { error } = await supabase.rpc('request_coe_signature', { p_document_record_id:String(record.id), p_signatory_admin_user_id:signatoryId, p_document_hash:documentHash })
+     if (error) throw error
+     coeUpdateLocalStatus(record.id, 'Pending Signature')
+     showToast('COE sent to the authorized signatory.')
+     modal.close()
+    } catch(error) { showToast('Failed to send COE for signature: ' + (error?.message || error), 'red') }
+    finally { button.disabled = false }
+   }
+  } catch(error) { showToast(error?.message || String(error), 'red') }
+ }
+
+ const approveCoeSignature = async ({ record, values, state, modal }) => {
+  let snapshotPath = ''
+  try {
+   const profile = await coeGetMySignatureProfile()
+   if (!profile?.authorized) throw new Error('Your account is not an authorized COE signatory.')
+   if (!profile?.signature_profile_path) {
+    await openCoeSignatureProfile()
+    throw new Error('Save your e-signature profile first, then reopen this COE to sign it.')
+   }
+   const documentHash = await coeComputeDocumentHash({ values, record })
+   if (state?.document_hash && state.document_hash !== documentHash) {
+    await coeInvalidateChangedSignature({ record, values, state, currentHash:documentHash })
+    throw new Error('The COE changed after it was sent for signature. It has been invalidated and must be sent again.')
+   }
+   const signatureBlob = await coeDownloadSignatureBlob(profile.signature_profile_path)
+   const randomPart = globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+   snapshotPath = `documents/${record.id}/${randomPart}.png`
+   const { error:uploadError } = await supabase.storage.from(COE_SIGNATURE_BUCKET).upload(snapshotPath, signatureBlob, { contentType:'image/png', upsert:false, cacheControl:'0' })
+   if (uploadError) throw uploadError
+   const { data, error } = await supabase.rpc('approve_coe_signature_request', { p_document_record_id:String(record.id), p_signature_storage_path:snapshotPath, p_document_hash:documentHash })
+   if (error) throw error
+   coeUpdateLocalStatus(record.id, 'Signed')
+   showToast('COE e-signed and approved successfully.')
+   modal?.close?.()
+   return coeNormalizeRpcJson(data)
+  } catch(error) {
+   if (snapshotPath) { try { await supabase.storage.from(COE_SIGNATURE_BUCKET).remove([snapshotPath]) } catch(_) {} }
+   showToast('Unable to e-sign COE: ' + (error?.message || error), 'red')
+   return null
+  }
+ }
+
+ const returnCoeForCorrection = async ({ record, modal }) => {
+  const reason = window.prompt('Reason for returning this COE for correction:')
+  if (reason === null) return
+  if (!String(reason).trim()) { showToast('Enter a correction reason before returning the COE.', 'red'); return }
+  try {
+   const { error } = await supabase.rpc('return_coe_signature_request', { p_document_record_id:String(record.id), p_reason:String(reason).trim() })
+   if (error) throw error
+   coeUpdateLocalStatus(record.id, 'Returned')
+   showToast('COE returned for correction.')
+   modal?.close?.()
+  } catch(error) { showToast('Failed to return COE: ' + (error?.message || error), 'red') }
+ }
+
+ const reviewCoeSignatureRequest = async documentRecordId => {
+  try {
+   const record = await coeLoadSavedRecord(documentRecordId)
+   const values = getSavedDocumentValues(record)
+   const state = await coeGetWorkflowState(record.id)
+   if (!state?.can_sign || String(state.state || '').toLowerCase() !== 'pending') throw new Error('This COE is no longer awaiting your signature.')
+   const modal = coeOpenModal({ title:'Review & E-Sign COE', subtitle:`${record.reference_no || record.document_no || ''} • ${record.employee_name || ''}`, width:'980px' })
+   const html = buildCertificateOfEmploymentHtml({ form:findBatch1DocumentForm(record.form_key), values, record, wordMode:false, signatureState:state, draftWatermark:true })
+   modal.body.innerHTML = `<iframe data-coe-review-frame title="COE review preview" style="display:block;width:100%;height:62vh;border:1px solid #ddd;border-radius:10px;background:#e8e8e8"></iframe><div style="display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px"><button data-coe-return type="button" style="border:0;background:#666;color:#fff;border-radius:9px;padding:10px 14px;font-weight:900;cursor:pointer">RETURN FOR CORRECTION</button><button data-coe-sign type="button" style="border:0;background:#CA1B1B;color:#fff;border-radius:9px;padding:10px 14px;font-weight:900;cursor:pointer">ADD E-SIGNATURE & APPROVE</button></div>`
+   modal.body.querySelector('[data-coe-review-frame]').srcdoc = html
+   modal.body.querySelector('[data-coe-return]').onclick = () => returnCoeForCorrection({ record, modal })
+   modal.body.querySelector('[data-coe-sign]').onclick = event => { event.currentTarget.disabled = true; approveCoeSignature({ record, values, state, modal }).finally(() => { if (event.currentTarget?.isConnected) event.currentTarget.disabled = false }) }
+  } catch(error) { showToast(error?.message || String(error), 'red') }
+ }
+
+ const openCoeSignatureInbox = async () => {
+  try {
+   const { data, error } = await supabase.rpc('list_my_coe_signature_inbox')
+   if (error) throw error
+   const items = Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : [])
+   const modal = coeOpenModal({ title:'COE Signature Inbox', subtitle:'Certificates currently waiting for your review and e-signature.', width:'820px' })
+   if (!items.length) { modal.body.innerHTML = '<div style="padding:18px;text-align:center;color:#666">No COEs are waiting for your signature.</div>'; return }
+   modal.body.innerHTML = `<div style="display:grid;gap:10px">${items.map(item => `<div style="border:1px solid #e3e3e3;border-radius:10px;padding:12px;display:flex;gap:12px;align-items:center;justify-content:space-between"><div><div style="font-weight:900;color:#1a1a2e">${coeEsc(item.reference_no || 'COE')} — ${coeEsc(item.employee_name || '')}</div><div style="font-size:11px;color:#777;margin-top:3px">Sent ${coeEsc(coeFormatSignedAt(item.requested_at))} by ${coeEsc(item.requested_by_name || 'Admin')}</div></div><button data-coe-open-request="${coeEsc(item.document_record_id)}" type="button" style="border:0;background:#1A1A2E;color:#fff;border-radius:8px;padding:9px 12px;font-weight:900;cursor:pointer">OPEN COE</button></div>`).join('')}</div>`
+   modal.body.querySelectorAll('[data-coe-open-request]').forEach(button => { button.onclick = () => { const id = button.getAttribute('data-coe-open-request'); modal.close(); reviewCoeSignatureRequest(id) } })
+  } catch(error) { showToast('Unable to load signature inbox: ' + (error?.message || error), 'red') }
+ }
+
+ const openCurrentCoeEsignWorkflow = async () => {
+  try {
+   if (!editingCompanyDocumentRecordId) {
+    showToast('Save the COE as a draft first. Then reopen the saved record and use E-SIGN / SEND FOR SIGNATURE.', 'red')
+    return
+   }
+   const record = (companyDocumentRecords || []).find(row => String(row.id) === String(editingCompanyDocumentRecordId))
+   if (!record) throw new Error('The saved COE record could not be found. Refresh the document list and try again.')
+   await openCoeSignatureWorkflow(record)
+  } catch(error) { showToast('Unable to open COE e-signature workflow: ' + (error?.message || error), 'red') }
+ }
+
+ const openCoeSignatureWorkflow = async record => {
+  try {
+   if (!record?.id) throw new Error('Save the COE before starting the signature workflow.')
+   const values = getSavedDocumentValues(record)
+   let state = await coeGetWorkflowState(record.id)
+   if (state && COE_SIGNATURE_FINAL_STATES.includes(String(state.state || '').toLowerCase())) {
+    const currentHash = await coeComputeDocumentHash({ values, record })
+    state = await coeInvalidateChangedSignature({ record, values, state, currentHash })
+   }
+   const status = String(state?.state || 'draft').toLowerCase()
+   if (status === 'pending' && state?.can_sign) { await reviewCoeSignatureRequest(record.id); return }
+   if (status === 'pending') {
+    const modal = coeOpenModal({ title:'COE Pending Signature', subtitle:record.reference_no || record.document_no || '', width:'560px' })
+    modal.body.innerHTML = `<div style="line-height:1.6">This COE is waiting for <strong>${coeEsc(state?.assigned_signatory_name || 'the authorized signatory')}</strong>.<br><span style="color:#777;font-size:12px">Sent ${coeEsc(coeFormatSignedAt(state?.requested_at))}</span></div>`
+    return
+   }
+   if (status === 'signed' || status === 'released') {
+    const modal = coeOpenModal({ title:'COE Signed', subtitle:record.reference_no || record.document_no || '', width:'580px' })
+    modal.body.innerHTML = `<div style="line-height:1.65"><strong>Signed by:</strong> ${coeEsc(state?.signed_name || '')}<br><strong>Title:</strong> ${coeEsc(state?.signed_title || '')}<br><strong>Signed:</strong> ${coeEsc(coeFormatSignedAt(state?.signed_at))}<br><br>The clean final Print, PDF, and Word outputs are now unlocked.</div>${state?.can_request ? '<div style="margin-top:14px"><button data-coe-resend type="button" style="border:0;background:#666;color:#fff;border-radius:9px;padding:9px 12px;font-weight:900;cursor:pointer">SEND FOR NEW SIGNATURE</button></div>' : ''}`
+    const resend = modal.body.querySelector('[data-coe-resend]')
+    if (resend) resend.onclick = () => { modal.close(); sendCoeForSignature(record) }
+    return
+   }
+   if (status === 'returned') {
+    const modal = coeOpenModal({ title:'COE Returned for Correction', subtitle:record.reference_no || record.document_no || '', width:'620px' })
+    modal.body.innerHTML = `<div style="background:#fff3f3;border:1px solid #efb5b5;border-radius:9px;padding:11px"><strong>Reason:</strong> ${coeEsc(state?.return_reason || 'Correction requested')}</div><div style="font-size:12px;color:#666;margin-top:10px">Correct the COE, save the updated record, then send it again for signature.</div><div style="margin-top:14px"><button data-coe-resend type="button" style="border:0;background:#CA1B1B;color:#fff;border-radius:9px;padding:10px 14px;font-weight:900;cursor:pointer">SEND UPDATED COE</button></div>`
+    modal.body.querySelector('[data-coe-resend]').onclick = () => { modal.close(); sendCoeForSignature(record) }
+    return
+   }
+   await sendCoeForSignature(record)
+  } catch(error) { showToast('Unable to open COE signature workflow: ' + (error?.message || error), 'red') }
+ }
+
+ const coeLogFinalOutput = async (record, outputType) => {
+  if (!record?.id) return
+  try { await supabase.rpc('log_coe_signature_output', { p_document_record_id:String(record.id), p_output_type:String(outputType || 'OUTPUT').toUpperCase() }) } catch(_) {}
+ }
+ const buildCertificateOfEmploymentHtml = ({ form, values = documentFormDraft, record = null, wordMode = false, signatureState = null, draftWatermark = false }) => {
   const cf = values?.customFields || {}
   const selectedEmployee = (employees || []).find(row => String(row.id) === String(values?.employeeId || documentFormDraft?.employeeId || '')) || null
   const employeeName = String(cf.employeeName || record?.employee_name || selectedEmployee?.full_name || '____________________________').trim()
@@ -36920,30 +37252,47 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
   const employmentEndDate = cf.employmentEndDate || ''
   const positionTitle = String(cf.positionTitle || record?.position || selectedEmployee?.position || '____________________________').trim()
   const assignedDepartment = String(cf.assignedDepartment || record?.department || selectedEmployee?.department || '').trim()
+  const employeeAddress = String(cf.employeeAddress || '').trim()
   const addressee = String(cf.addressee || 'TO WHOM IT MAY CONCERN').trim().toUpperCase()
   const certificatePurpose = String(cf.certificatePurpose || 'General / Personal Record').trim()
   const compensationStatement = String(cf.compensationStatement || '').trim()
   const additionalCertification = String(cf.additionalCertification || '').trim()
-  const signatoryName = String(record?.approved_by || values?.approvedBy || '____________________________').trim()
-  const signatoryTitle = String(cf.signatoryTitle || 'Authorized Signatory').trim()
+  const signatoryName = String(signatureState?.signed_name || signatureState?.assigned_signatory_name || '').trim()
+  const signatoryTitle = String(signatureState?.signed_title || cf.signatoryTitle || 'Authorized Signatory').trim()
+  const signatureImageDataUrl = String(signatureState?.signature_image_data_url || '').trim()
+  const signedAtLabel = signatureState?.signed_at ? coeFormatSignedAt(signatureState.signed_at) : ''
   const preparedBy = String(record?.prepared_by || values?.preparedBy || currentAdminLabel || 'Admin').trim()
   const documentNo = record?.document_no || values?.documentNo || getDocumentReferenceNumber(form)
   const issueDate = values?.documentDate || record?.document_date || today
   const isFormerEmployee = employmentStatus.toLowerCase() === 'former employee'
   const esc = escapeAgreementHtml
-  const formattedStartDate = employmentStartDate ? formatDateForDisplay(employmentStartDate) : '____________________________'
-  const formattedEndDate = employmentEndDate ? formatDateForDisplay(employmentEndDate) : ''
+  const formatCertificateDate = value => {
+   if (!value) return ''
+   const raw = String(value).trim()
+   const dateOnlyMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+   const parsed = dateOnlyMatch
+    ? new Date(Number(dateOnlyMatch[1]), Number(dateOnlyMatch[2]) - 1, Number(dateOnlyMatch[3]))
+    : new Date(raw)
+   if (Number.isNaN(parsed.getTime())) return raw
+   return parsed.toLocaleDateString('en-US', { month:'long', day:'numeric', year:'numeric' })
+  }
+  const formattedStartDate = employmentStartDate ? formatCertificateDate(employmentStartDate) : '____________________________'
+  const formattedEndDate = employmentEndDate ? formatCertificateDate(employmentEndDate) : ''
+  const formattedIssueDate = formatCertificateDate(issueDate)
   const employmentStatement = isFormerEmployee
-   ? 'This is to certify that <strong>' + esc(employeeName) + '</strong> was employed by <strong>Roma\'s Donuts</strong> as <strong>' + esc(positionTitle) + '</strong>' + (employeeCode ? ' (Employee Code: ' + esc(employeeCode) + ')' : '') + ' from <strong>' + esc(formattedStartDate) + '</strong>' + (formattedEndDate ? ' until <strong>' + esc(formattedEndDate) + '</strong>' : '') + '.'
-   : 'This is to certify that <strong>' + esc(employeeName) + '</strong> is currently employed by <strong>Roma\'s Donuts</strong> as <strong>' + esc(positionTitle) + '</strong>' + (employeeCode ? ' (Employee Code: ' + esc(employeeCode) + ')' : '') + ', under a <strong>' + esc(employmentStatus) + '</strong> employment status, effective <strong>' + esc(formattedStartDate) + '</strong>.'
+   ? 'This is to certify that <strong>' + esc(employeeName) + '</strong> was employed by <strong>Roma\'s Donuts</strong> as <strong>' + esc(positionTitle) + '</strong>' + (employeeCode ? ' (Employee Code: ' + esc(employeeCode) + ')' : '') + ' from <strong>' + esc(formattedStartDate) + '</strong>' + (formattedEndDate ? ' to <strong>' + esc(formattedEndDate) + '</strong>' : '') + '.'
+   : 'This is to certify that <strong>' + esc(employeeName) + '</strong> is currently employed by <strong>Roma\'s Donuts</strong> as <strong>' + esc(positionTitle) + '</strong>' + (employeeCode ? ' (Employee Code: ' + esc(employeeCode) + ')' : '') + '. The employee\'s employment status is <strong>' + esc(employmentStatus) + '</strong>, effective <strong>' + esc(formattedStartDate) + '</strong>.'
   const departmentStatement = assignedDepartment
    ? 'The employee is assigned to <strong>' + esc(assignedDepartment) + '</strong>.'
+   : ''
+  const addressStatement = employeeAddress
+   ? 'The employee\'s address on record is <strong>' + esc(employeeAddress) + '</strong>.'
    : ''
   const purposeStatement = certificatePurpose && certificatePurpose !== 'General / Personal Record'
    ? 'This certificate is issued at the employee\'s request for <strong>' + esc(certificatePurpose) + '</strong>.'
    : 'This certificate is issued at the employee\'s request for lawful purposes.'
   const compensationHtml = compensationStatement
-   ? '<div class="optional-block"><div class="optional-label">COMPENSATION STATEMENT</div><p>' + esc(compensationStatement).replace(/\n/g, '<br/>') + '</p></div>'
+   ? '<div class="optional-block"><div class="optional-label">COMPENSATION</div><p>' + esc(compensationStatement).replace(/\n/g, '<br/>') + '</p></div>'
    : ''
   const additionalHtml = additionalCertification
    ? '<div class="optional-block"><div class="optional-label">ADDITIONAL CERTIFICATION</div><p>' + esc(additionalCertification).replace(/\n/g, '<br/>') + '</p></div>'
@@ -36960,50 +37309,104 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
    '*{box-sizing:border-box;}',
    'body{margin:0;background:' + (wordMode ? '#ffffff' : '#e8e8e8') + ';padding:' + (wordMode ? '0' : '12px') + ';font-family:Arial,sans-serif;color:#171717;font-size:11pt;line-height:1.55;}',
    '.' + pageClass + '{width:' + (wordMode ? 'auto' : '210mm') + ';min-height:' + (wordMode ? 'auto' : '297mm') + ';margin:0 auto;background:#ffffff;padding:' + (wordMode ? '0' : '13mm 15mm') + ';box-shadow:' + (wordMode ? 'none' : '0 2px 12px rgba(0,0,0,.18)') + ';}',
-   '.brand{width:100%;border-collapse:collapse;border-bottom:3px solid #CA1B1B;margin:0 0 7px;}.brand td{vertical-align:top;padding:0 0 10px;}.brand-left{width:60%;}.brand-right{text-align:right;width:40%;}.company{font-size:22pt;line-height:1;color:#CA1B1B;font-weight:900;letter-spacing:.2px;}.company-sub{font-size:8.5pt;color:#555;margin-top:4px;}.tagline{font-size:8pt;color:#9b7900;margin-top:2px;font-style:italic;}.document-title{font-size:11.5pt;color:#1A1A2E;font-weight:900;text-transform:uppercase;letter-spacing:.7px;}.document-no{font-size:8.5pt;color:#666;margin-top:5px;}.gold-rule{height:5px;background:#FDD412;margin:0 0 19px;}.addressee{font-size:11pt;font-weight:900;margin:0 0 22px;text-transform:uppercase;}.letter-title{text-align:center;color:#1A1A2E;font-size:16pt;font-weight:900;letter-spacing:.7px;text-transform:uppercase;margin:0 0 22px;}.letter-body p{margin:0 0 15px;text-align:justify;}.optional-block{border:1px solid #F0D675;background:#FFFBE9;padding:9px 11px;margin:16px 0;}.optional-label{font-size:8.5pt;font-weight:900;color:#8a6700;letter-spacing:.5px;}.optional-block p{margin:5px 0 0;}.issue-line{margin-top:22px;}.signature-table{width:100%;border-collapse:collapse;margin-top:53px;}.signature-table td{width:50%;vertical-align:bottom;padding:0 18px 0 0;}.signature-table td+td{padding:0 0 0 18px;}.signature-space{height:45px;}.signature-line{border-top:1px solid #111;padding-top:5px;text-align:center;font-size:9.5pt;font-weight:700;}.signature-title{text-align:center;font-size:8.5pt;color:#555;margin-top:2px;}.document-control{margin-top:34px;border-top:1px solid #ddd;padding-top:7px;text-align:center;color:#777;font-size:8pt;line-height:1.35;}.no-print{text-align:center;margin:0 0 10px;}.no-print button{background:#CA1B1B;color:#fff;border:none;border-radius:8px;padding:9px 20px;font-size:10pt;font-weight:700;cursor:pointer;}',
+   '.brand{width:100%;border-collapse:collapse;border-bottom:3px solid #CA1B1B;margin:0 0 7px;}.brand td{vertical-align:top;padding:0 0 10px;}.brand-left{width:60%;}.brand-right{text-align:right;width:40%;}.company{font-size:22pt;line-height:1;color:#CA1B1B;font-weight:900;letter-spacing:.2px;}.company-sub{font-size:8.5pt;color:#555;margin-top:4px;}.tagline{font-size:8pt;color:#9b7900;margin-top:2px;font-style:italic;}.document-title{font-size:11.5pt;color:#1A1A2E;font-weight:900;text-transform:uppercase;letter-spacing:.7px;}.document-no{font-size:8.5pt;color:#666;margin-top:5px;}.gold-rule{height:5px;background:#FDD412;margin:0 0 19px;}.addressee{font-size:11pt;font-weight:900;margin:0 0 22px;text-transform:uppercase;}.letter-title{text-align:center;color:#1A1A2E;font-size:16pt;font-weight:900;letter-spacing:.7px;text-transform:uppercase;margin:0 0 22px;}.letter-body{font-size:11pt;line-height:1.62;}.letter-body p{margin:0 0 14px;text-align:left;orphans:3;widows:3;}.optional-block{border:1px solid #F0D675;background:#FFFBE9;padding:9px 11px;margin:16px 0;}.optional-label{font-size:8.5pt;font-weight:900;color:#8a6700;letter-spacing:.5px;}.optional-block p{margin:5px 0 0;}.issue-line{margin-top:22px;}.signature-table{width:100%;border-collapse:collapse;margin-top:53px;}.signature-table td{width:50%;vertical-align:bottom;padding:0 18px 0 0;}.signature-table td+td{padding:0 0 0 18px;}.signature-space{height:55px;display:flex;align-items:flex-end;justify-content:center;}.signature-line{border-top:1px solid #111;padding-top:5px;text-align:center;font-size:9.5pt;font-weight:700;min-height:20px;}.signature-title{text-align:center;font-size:8.5pt;color:#555;margin-top:2px;}.signature-meta{text-align:center;font-size:7.4pt;color:#777;margin-top:2px;line-height:1.3;}.esignature-image{display:block;max-width:180px;max-height:52px;object-fit:contain;margin:0 auto -2px;}.coe-draft-watermark{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%) rotate(-28deg);font-size:34pt;font-weight:900;color:rgba(202,27,27,.13);letter-spacing:2px;white-space:nowrap;pointer-events:none;z-index:0;}.letter-body,.brand,.gold-rule,.addressee,.letter-title,.signature-table,.document-control{position:relative;z-index:1;}.document-control{margin-top:34px;border-top:1px solid #ddd;padding-top:7px;text-align:center;color:#666;font-size:8.5pt;line-height:1.4;}.no-print{text-align:center;margin:0 0 10px;}.no-print button{background:#CA1B1B;color:#fff;border:none;border-radius:8px;padding:9px 20px;font-size:10pt;font-weight:700;cursor:pointer;}',
    '@media print{@page{size:A4;margin:0;}body{background:#fff;padding:0;}.page{box-shadow:none;margin:0;}.no-print{display:none;}}',
    '</style></head><body>',
-   wordMode ? '' : '<div class="no-print"><button onclick="window.print()">Print / Save as PDF</button></div>',
-   '<div class="' + pageClass + '">',
-   '<table class="brand"><tr><td class="brand-left"><div class="company">Roma\'s Donuts</div><div class="company-sub">Malued District, Dagupan City, Pangasinan</div><div class="tagline">Every bite is a little piece of heaven.</div></td><td class="brand-right"><div class="document-title">Certificate of Employment</div><div class="document-no">' + esc(documentNo) + '</div></td></tr></table>',
+   wordMode ? '' : '<div class="no-print"><button onclick="window.print()">Print</button></div>',
+   '<div class="' + pageClass + '" style="position:relative;overflow:hidden">',
+   draftWatermark ? '<div class="coe-draft-watermark">DRAFT — NOT YET SIGNED</div>' : '',
+   '<table class="brand"><tr><td class="brand-left"><div class="company">Roma\'s Donuts</div><div class="tagline">Every bite is a little piece of heaven.</div><div class="company-sub">Malued District, Dagupan City, Pangasinan</div></td><td class="brand-right"><div class="document-title">Certificate of Employment</div><div class="document-no">' + esc(documentNo) + '</div></td></tr></table>',
    '<div class="gold-rule"></div>',
    '<div class="addressee">' + esc(addressee) + '</div>',
    '<div class="letter-title">Certificate of Employment</div>',
    '<div class="letter-body">',
    '<p>' + employmentStatement + '</p>',
    departmentStatement ? '<p>' + departmentStatement + '</p>' : '',
+   addressStatement ? '<p>' + addressStatement + '</p>' : '',
    compensationHtml,
    additionalHtml,
    '<p>' + purposeStatement + '</p>',
-   '<p class="issue-line">Issued this <strong>' + esc(formatDateForDisplay(issueDate)) + '</strong> at Dagupan City, Pangasinan, Philippines.</p>',
+   '<p class="issue-line">Issued on <strong>' + esc(formattedIssueDate) + '</strong>, in Dagupan City, Pangasinan, Philippines.</p>',
    '<p>For <strong>Roma\'s Donuts</strong>:</p>',
    '</div>',
-   '<table class="signature-table"><tr><td><div class="signature-space"></div><div class="signature-line">' + esc(preparedBy) + '</div><div class="signature-title">Prepared By</div></td><td><div class="signature-space"></div><div class="signature-line">' + esc(signatoryName) + '</div><div class="signature-title">' + esc(signatoryTitle) + '</div></td></tr></table>',
-   '<div class="document-control">Roma\'s Donuts • Certificate of Employment • ' + esc(documentNo) + '<br/>Generated from the Roma\'s Donuts Company Documents &amp; Forms Center on ' + esc(new Date().toLocaleString('en-PH')) + '.</div>',
+   '<table class="signature-table"><tr><td><div class="signature-space"></div><div class="signature-line">' + esc(preparedBy) + '</div><div class="signature-title">Prepared By</div></td><td><div class="signature-space">' + (signatureImageDataUrl ? '<img class="esignature-image" alt="Authorized e-signature" src="' + esc(signatureImageDataUrl) + '"/>' : '') + '</div><div class="signature-line">' + (signatoryName ? esc(signatoryName) : '&nbsp;') + '</div><div class="signature-title">' + esc(signatoryTitle) + '</div>' + (signedAtLabel ? '<div class="signature-meta">Electronically signed ' + esc(signedAtLabel) + ' (Asia/Manila)</div>' : '') + '</td></tr></table>',
+   '<div class="document-control">Roma\'s Donuts • Certificate of Employment • ' + esc(documentNo) + '<br/>Generated from the Roma\'s Donuts Company Documents &amp; Forms Center on ' + esc(new Date().toLocaleString('en-PH', { timeZone:'Asia/Manila' })) + ' (Asia/Manila).</div>',
    '</div></body></html>'
   ].join('')
  }
 
- const openCertificateOfEmploymentPreview = ({ form = getSelectedDocumentBatch1AForm(), values = documentFormDraft, record = null, autoPrint = false } = {}) => {
+ const openCertificateOfEmploymentPreview = async ({ form = getSelectedDocumentBatch1AForm(), values = documentFormDraft, record = null, autoPrint = false } = {}) => {
   if (!form || !isCertificateOfEmploymentFormKey(form.key)) { showToast('Select a Certificate of Employment first.', 'red'); return }
-  const html = buildCertificateOfEmploymentHtml({ form, values, record, wordMode:false })
+  let renderContext
+  try { renderContext = await coePrepareRenderContext({ values, record, requireSigned:!!autoPrint }) }
+  catch(error) { showToast(error?.message || String(error), 'red'); return }
+  const html = buildCertificateOfEmploymentHtml({ form, values, record, wordMode:false, signatureState:renderContext.signatureState, draftWatermark:renderContext.draftWatermark })
   const pw = window.open('', '_blank', 'width=980,height=780')
   if (!pw) { showToast('Popup blocked. Please allow popups to preview the Certificate of Employment.', 'red'); return }
   pw.document.write(html)
   pw.document.close()
   pw.focus()
-  if (autoPrint) setTimeout(() => pw.print(), 350)
+  if (autoPrint) { await coeLogFinalOutput(record, 'PRINT'); setTimeout(() => pw.print(), 350) }
  }
 
- const downloadCertificateOfEmploymentWord = ({ form = getSelectedDocumentBatch1AForm(), values = documentFormDraft, record = null } = {}) => {
+ const downloadCertificateOfEmploymentPdf = async ({ form = getSelectedDocumentBatch1AForm(), values = documentFormDraft, record = null } = {}) => {
   if (!form || !isCertificateOfEmploymentFormKey(form.key)) { showToast('Select a Certificate of Employment first.', 'red'); return }
   if (!record && !validateCurrentDocumentForm(form)) return
   const documentNo = record?.document_no || values?.documentNo || getDocumentReferenceNumber(form)
   const employeeName = String(values?.customFields?.employeeName || record?.employee_name || getDocumentFormEmployee()?.full_name || 'Employee').trim()
   if (!record && !documentFormDraft.documentNo) setDocumentFormDraft(prev => ({ ...prev, documentNo }))
-  const html = buildCertificateOfEmploymentHtml({ form, values:{ ...values, documentNo }, record, wordMode:true })
+
+  let renderFrame = null
+  try {
+   const renderContext = await coePrepareRenderContext({ values:{ ...values, documentNo }, record, requireSigned:true })
+   const html = buildCertificateOfEmploymentHtml({ form, values:{ ...values, documentNo }, record, wordMode:false, signatureState:renderContext.signatureState, draftWatermark:false })
+   renderFrame = document.createElement('iframe')
+   renderFrame.setAttribute('aria-hidden', 'true')
+   renderFrame.tabIndex = -1
+   renderFrame.style.cssText = 'position:fixed;left:-10000px;top:0;width:210mm;height:297mm;border:0;pointer-events:none;background:#fff;'
+   document.body.appendChild(renderFrame)
+
+   const frameDocument = renderFrame.contentDocument
+   if (!frameDocument) throw new Error('Unable to create the PDF rendering document.')
+   frameDocument.open()
+   frameDocument.write(html)
+   frameDocument.close()
+   await new Promise(resolve => setTimeout(resolve, 80))
+   if (frameDocument.fonts?.ready) await frameDocument.fonts.ready
+
+   const page = frameDocument.querySelector('.page')
+   if (!page) throw new Error('The A4 Certificate of Employment page could not be rendered.')
+   frameDocument.body.style.padding = '0'
+   frameDocument.body.style.background = '#ffffff'
+   page.style.margin = '0'
+   page.style.boxShadow = 'none'
+
+   const canvas = await html2canvas(page, { scale:2, useCORS:true, backgroundColor:'#ffffff', logging:false })
+   const imageHeightMm = (canvas.height * 210) / canvas.width
+   if (imageHeightMm > 297.5) throw new Error('The COE content exceeds one A4 page. Shorten the optional certification text and try again.')
+   const pdf = new jsPDF({ orientation:'portrait', unit:'mm', format:'a4', compress:true })
+   pdf.addImage(canvas.toDataURL('image/jpeg', 0.98), 'JPEG', 0, 0, 210, Math.min(imageHeightMm, 297), undefined, 'FAST')
+   const fileName = ['Roma-COE', cleanCertificateFileName(employeeName), cleanCertificateFileName(documentNo)].join('_') + '.pdf'
+   pdf.save(fileName)
+   await coeLogFinalOutput(record, 'PDF')
+   showToast('Certificate of Employment PDF downloaded.')
+  } catch(error) {
+   showToast('Failed to download Certificate of Employment PDF: ' + (error?.message || error), 'red')
+  } finally {
+   if (renderFrame) renderFrame.remove()
+  }
+ }
+
+ const downloadCertificateOfEmploymentWord = async ({ form = getSelectedDocumentBatch1AForm(), values = documentFormDraft, record = null } = {}) => {
+  if (!form || !isCertificateOfEmploymentFormKey(form.key)) { showToast('Select a Certificate of Employment first.', 'red'); return }
+  if (!record && !validateCurrentDocumentForm(form)) return
+  const documentNo = record?.document_no || values?.documentNo || getDocumentReferenceNumber(form)
+  const employeeName = String(values?.customFields?.employeeName || record?.employee_name || getDocumentFormEmployee()?.full_name || 'Employee').trim()
+  if (!record && !documentFormDraft.documentNo) setDocumentFormDraft(prev => ({ ...prev, documentNo }))
   const fileName = ['Roma-COE', cleanCertificateFileName(employeeName), cleanCertificateFileName(documentNo)].join('_') + '.doc'
   try {
+   const renderContext = await coePrepareRenderContext({ values:{ ...values, documentNo }, record, requireSigned:true })
+   const html = buildCertificateOfEmploymentHtml({ form, values:{ ...values, documentNo }, record, wordMode:true, signatureState:renderContext.signatureState, draftWatermark:false })
    const blob = new Blob(['\ufeff', html], { type:'application/msword;charset=utf-8' })
    const url = URL.createObjectURL(blob)
    const link = document.createElement('a')
@@ -37013,6 +37416,7 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
    link.click()
    link.remove()
    setTimeout(() => URL.revokeObjectURL(url), 1000)
+   await coeLogFinalOutput(record, 'WORD')
    showToast('Certificate of Employment Word file downloaded.')
   } catch(error) {
    showToast('Failed to download Certificate of Employment Word file: ' + (error?.message || error), 'red')
@@ -39442,13 +39846,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  const releasedPayrollRecord = (payrollState.records || []).find(isReleasedPayrollRecord) || null
  const releasedPayrollCovered = !!releasedPayrollRecord
  const requestEmployee = employees.find(item => String(item.id) === String(req.employee_id)) || {}
- const productionOT=isOvertimeRequest&&String(requestEmployee?.department||'').trim().toLowerCase()==='production'
- const needsSupervisor=productionOT&&!req.supervisor_reviewed_at
- const needsOwner=productionOT&&!!req.supervisor_reviewed_at
- const supervisorCanReview=needsSupervisor&&normalizedAdminRole==='supervisor'&&req.status==='pending'
- const finalApproverCanReview=!productionOT||(needsOwner&&isOwnerRole)
- const productionCanReject=!productionOT||isOwnerRole||supervisorCanReview
- const productionCanVoid=!productionOT||isOwnerRole
+ const canReviewRequest=!isOvertimeRequest||isOwnerRole
  const releasedCorrectionPreview = buildReleasedTimeAdjustmentCorrectionPreview(req, adminValidation || {}, requestEmployee, payrollState)
  const earliestCarryForwardDate = addDaysToDateString(String(releasedPayrollRecord?.payroll_end || '').slice(0,10), 1)
  const defaultCarryForwardDate = getFirstUncomputedPayrollDate(earliestCarryForwardDate, timeAdjComputedPayrollPeriods)
@@ -39495,15 +39893,14 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  <strong style={{ color:'#ca1b1b', fontSize:'15px' }}>{req.employee_name}</strong>
  <div style={{ display:'flex', gap:'6px', flexWrap:'wrap', justifyContent:'flex-end' }}>
  <Badge label={typeLabel} color={typeBadgeColor} />
- <Badge label={req.status==='pending'&&productionOT?(needsOwner?'AWAITING OWNER':'AWAITING SUPERVISOR'):String(req.status||'pending').toUpperCase()} color={req.status==='approved'?'blue':req.status==='rejected'?'red':req.status==='voided'?'gray':'orange'} />
+ <Badge label={req.status==='pending'&&isOvertimeRequest?'AWAITING OWNER':String(req.status||'pending').toUpperCase()} color={req.status==='approved'?'blue':req.status==='rejected'?'red':req.status==='voided'?'gray':'orange'} />
  <Badge label={validationBadgeLabel} color={validationBadgeColor} />
  </div>
  </div>
  <p style={cps}>Request Date: <strong>{req.attendance_date}</strong>{resolvedAttendanceDate && resolvedAttendanceDate !== String(req.attendance_date || '').slice(0,10) ? <> | Attendance Source Date: <strong style={{ color:'#2d8a4e' }}>{resolvedAttendanceDate}</strong></> : ''}{!isMealBreakRequest && <> | Saved Request: <strong>{req.minutes} min</strong></>}</p>
  {resolvedFromPreviousDay && <p style={{ margin:'4px 0', padding:'7px 9px', background:'#eef8ff', border:'1px solid #b9ddff', borderRadius:'8px', color:'#1261a0', fontSize:'11px', fontWeight:'800' }}>OVERNIGHT SHIFT MATCH: The attendance record is correctly stored under the previous-day shift-start date, {resolvedAttendanceDate}.</p>}
  <p style={cps}>Employee Reason: <em>"{displayReason || 'No employee reason'}"</em></p>
- {productionOT&&req.status==='pending'&&<p style={{...cps,color:needsOwner?'#237842':'#b36b00',fontWeight:'800'}}>Approval stage: {needsOwner?'Supervisor verified — waiting for Owner final approval':'Awaiting production supervisor — not payroll eligible'}</p>}
- {productionOT&&req.supervisor_reviewed_at&&<div style={{padding:'9px 10px',background:'#eefaf1',border:'1px solid #a8d9b3',borderRadius:'8px',fontSize:'11px',margin:'8px 0'}}><strong>Supervisor verified:</strong> {req.supervisor_reviewed_name||'Supervisor'} · {new Date(req.supervisor_reviewed_at).toLocaleString('en-PH')}<p style={{margin:'3px 0 0'}}>{req.supervisor_review_note||''}</p></div>}
+ {isOvertimeRequest&&req.supervisor_reviewed_at&&<div style={{padding:'9px 10px',background:'#eefaf1',border:'1px solid #a8d9b3',borderRadius:'8px',fontSize:'11px',margin:'8px 0'}}><strong>Supervisor verified:</strong> {req.supervisor_reviewed_name||'Supervisor'} · {new Date(req.supervisor_reviewed_at).toLocaleString('en-PH')}<p style={{margin:'3px 0 0'}}>{req.supervisor_review_note||''}</p></div>}
  <div style={{ background:'white', border:`1.5px solid ${approvalBlocked?'#ffd0d0':cardColor}`, borderRadius:'12px', padding:'12px', margin:'10px 0' }}>
  {isMealBreakRequest ? (
   <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))', gap:'8px' }}>
@@ -39552,9 +39949,9 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  {req.admin_reason && req.status!=='pending' && <p style={cps}>Admin Note: <em>"{req.admin_reason}"</em></p>}
  {(req.status==='pending' || req.status==='approved') && (
  <>
- <label style={lblS}>{supervisorCanReview?'Supervisor Verification / Work Confirmed (minimum 10 characters)':'Admin Response / Reason'} {isMealBreakRequest&&req.status==='pending'?'(required for approval)':req.status==='approved'?'(required for void / undo)':supervisorCanReview?'':'(required for rejection or void)'}</label>
+ <label style={lblS}>Admin Response / Reason {isMealBreakRequest&&req.status==='pending'?'(required for approval)':req.status==='approved'?'(required for void / undo)':'(required for rejection or void)'}</label>
  <textarea placeholder={req.status==='approved' ? `Enter reason for undoing this approved ${getTimeAdjustmentRequestLabel(requestType)}...` : isMealBreakRequest ? 'Document the operational reason, supervisor verification, and work performed during the meal period...' : 'Enter your response...'} value={adjAdminReason[req.id]||''} onChange={e=>setAdjAdminReason(p=>({...p,[req.id]:e.target.value}))} style={{...inputStyle, minHeight:'60px', resize:'none' }} />
- {req.status==='pending' && releasedPayrollCovered && (
+ {req.status==='pending' && canReviewRequest && releasedPayrollCovered && (
   <div style={{ margin:'8px 0', padding:'12px', border:'2px solid #4a90d9', background:'#f5f9ff', borderRadius:'12px' }}>
    <div style={{ display:'flex', justifyContent:'space-between', gap:'8px', alignItems:'flex-start', flexWrap:'wrap' }}>
     <div style={{ flex:1, minWidth:'220px' }}>
@@ -39577,10 +39974,9 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  )}
  <div style={{ display:'flex', gap:'8px', marginTop:'4px', flexWrap:'wrap' }}>
  {canConfirmNoBreakFromExistingRequest && <button style={{...btnBase, background:'#1a1a2e', color:'white', width:'auto', padding:'8px 14px', marginTop:0, boxShadow:'0 2px 8px rgba(26,26,46,0.24)' }} onClick={async(e)=>{ const btn=e.currentTarget; const original=btn.textContent; btn.disabled=true; btn.textContent=req.status==='approved'?'Reopening and applying no break...':'Applying no break...'; await confirmNoMealBreakFromExistingTimeAdj(req); btn.disabled=false; btn.textContent=original }}>{req.status==='approved'?'REOPEN + APPLY NO BREAK':'CONFIRM NO BREAK & RECALCULATE'}</button>}
- {supervisorCanReview&&!releasedPayrollCovered&&<button disabled={adminValidation?.loading||approvalBlocked||approvalProcessing} style={{...btnGreen,width:'auto',padding:'8px 14px',marginTop:0}} onClick={async()=>{if(approvalProcessing)return;setProcessingItems(p=>({...p,[approvalActionKey]:true}));try{await forwardProductionOvertimeToOwner(req)}catch(e){showToast('Supervisor review failed: '+(e?.message||e),'red')}finally{setProcessingItems(p=>{const next={...p};delete next[approvalActionKey];return next})}}}>{approvalProcessing?'Verifying...':'VERIFY & FORWARD TO OWNER'}</button>}
- {req.status==='pending' && !releasedPayrollCovered && finalApproverCanReview && <button disabled={adminValidation?.loading || approvalBlocked || approvalProcessing} style={{...btnGreen, width:'auto', padding:'8px 14px', marginTop:0, opacity:(adminValidation?.loading || approvalBlocked || approvalProcessing)?0.55:1, cursor:(adminValidation?.loading || approvalBlocked || approvalProcessing)?'not-allowed':'pointer' }} onClick={async()=>{ if(approvalProcessing) return; setProcessingItems(prev=>({...prev,[approvalActionKey]:true})); try { await approveTimeAdj(req) } catch(error) { console.error('Attendance approval UI recovery:', error); showToast('The attendance request was checked, but the screen could not finish updating. Refresh the list to confirm its saved status.', 'red') } finally { setProcessingItems(prev=>{ const copy={...prev}; delete copy[approvalActionKey]; return copy }) } }}>{approvalProcessing?'Revalidating attendance...':productionOT?'OWNER FINAL APPROVE — '+approveButtonLabel:approveButtonLabel}</button>}
- {req.status==='pending' && productionCanReject && <button style={{...btnRed, width:'auto', padding:'8px 14px', marginTop:0 }} onClick={async(e)=>{ const btn=e.currentTarget; btn.disabled=true; btn.textContent='Processing...'; await rejectTimeAdj(req); btn.disabled=false; btn.textContent='REJECT' }}>REJECT</button>}
- {productionCanVoid && <button style={{...btnBlack, width:'auto', padding:'8px 14px', marginTop:0 }} onClick={async(e)=>{ const btn=e.currentTarget; btn.disabled=true; btn.textContent='Processing...'; await voidTimeAdj(req); btn.disabled=false; btn.textContent=req.status==='approved'? `UNDO APPROVED ${typeLabel}`:'VOID / CANCEL' }}>{req.status==='approved'? `UNDO APPROVED ${typeLabel}`:'VOID / CANCEL'}</button>}
+ {req.status==='pending' && !releasedPayrollCovered && canReviewRequest && <button disabled={adminValidation?.loading || approvalBlocked || approvalProcessing} style={{...btnGreen, width:'auto', padding:'8px 14px', marginTop:0, opacity:(adminValidation?.loading || approvalBlocked || approvalProcessing)?0.55:1, cursor:(adminValidation?.loading || approvalBlocked || approvalProcessing)?'not-allowed':'pointer' }} onClick={async()=>{ if(approvalProcessing) return; setProcessingItems(prev=>({...prev,[approvalActionKey]:true})); try { await approveTimeAdj(req) } catch(error) { console.error('Attendance approval UI recovery:', error); showToast('The attendance request was checked, but the screen could not finish updating. Refresh the list to confirm its saved status.', 'red') } finally { setProcessingItems(prev=>{ const copy={...prev}; delete copy[approvalActionKey]; return copy }) } }}>{approvalProcessing?'Revalidating attendance...':isOvertimeRequest?'OWNER APPROVE — '+approveButtonLabel:approveButtonLabel}</button>}
+ {req.status==='pending' && canReviewRequest && <button style={{...btnRed, width:'auto', padding:'8px 14px', marginTop:0 }} onClick={async(e)=>{ const btn=e.currentTarget; btn.disabled=true; btn.textContent='Processing...'; await rejectTimeAdj(req); btn.disabled=false; btn.textContent='REJECT' }}>REJECT</button>}
+ {canReviewRequest && <button style={{...btnBlack, width:'auto', padding:'8px 14px', marginTop:0 }} onClick={async(e)=>{ const btn=e.currentTarget; btn.disabled=true; btn.textContent='Processing...'; await voidTimeAdj(req); btn.disabled=false; btn.textContent=req.status==='approved'? `UNDO APPROVED ${typeLabel}`:'VOID / CANCEL' }}>{req.status==='approved'? `UNDO APPROVED ${typeLabel}`:'VOID / CANCEL'}</button>}
  </div>
  </>
  )}
@@ -41672,9 +42068,13 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  {editingCompanyDocumentRecordId && <div style={{ background:'#fff8dc', border:'1px solid #FDD412', borderLeft:'5px solid #ca1b1b', borderRadius:'10px', padding:'9px 11px', marginBottom:'10px', color:'#1a1a2e', fontSize:'11px', fontWeight:'800' }}>Editing a saved {isResellerAgreementFormKey(selectedBatch1DocumentForm.key)?'reseller agreement':'HR workflow record'}. Saving will update the existing Document Records entry.</div>}
  <div style={{ display:'flex', gap:'8px', flexWrap:'wrap', alignItems:'center' }}>
   <button disabled={documentRecordSaving} style={{...btnBlack, background:'#4a90d9', width:'auto', padding:'10px 16px', marginTop:0, opacity:documentRecordSaving?0.65:1 }} onClick={()=>saveCurrentDocumentRecord('draft')}>{documentRecordSaving?'SAVING...':(editingCompanyDocumentRecordId?'UPDATE DRAFT':'SAVE AS DRAFT')}</button>
-  <button style={{...btnGreen, width:'auto', padding:'10px 16px', marginTop:0 }} onClick={()=>saveCurrentDocumentRecord('draft', { printAfter:true })}>SAVE & PRINT</button>
-  <button style={{...btnGray, width:'auto', padding:'10px 16px', marginTop:0 }} onClick={()=>printBatch1ADocumentForm()}>{isResellerAgreementFormKey(selectedBatch1DocumentForm.key)?'PREVIEW / PRINT':'PRINT ONLY'}</button>
-  {isCertificateOfEmploymentForm && <button style={{...btnBlack, width:'auto', padding:'10px 16px', marginTop:0 }} onClick={()=>downloadCertificateOfEmploymentWord()}>DOWNLOAD WORD (A4)</button>}
+  {!isCertificateOfEmploymentForm && <button style={{...btnGreen, width:'auto', padding:'10px 16px', marginTop:0 }} onClick={()=>saveCurrentDocumentRecord('draft', { printAfter:true })}>SAVE & PRINT</button>}
+  <button style={{...btnGray, width:'auto', padding:'10px 16px', marginTop:0 }} onClick={()=>printBatch1ADocumentForm()}>{isCertificateOfEmploymentForm?'PREVIEW DRAFT':(isResellerAgreementFormKey(selectedBatch1DocumentForm.key)?'PREVIEW / PRINT':'PRINT ONLY')}</button>
+  {isCertificateOfEmploymentForm && <button style={{...btnBlack, background:'#CA1B1B', width:'auto', padding:'10px 16px', marginTop:0 }} onClick={openCurrentCoeEsignWorkflow}>E-SIGN / SEND FOR SIGNATURE</button>}
+  {isCertificateOfEmploymentForm && <button style={{...btnBlack, background:'#1A1A2E', width:'auto', padding:'10px 16px', marginTop:0 }} onClick={openCoeSignatureInbox}>SIGNATURE INBOX</button>}
+  {isCertificateOfEmploymentForm && <button style={{...btnBlack, background:'#4a4a4a', width:'auto', padding:'10px 16px', marginTop:0 }} onClick={openCoeSignatureProfile}>MY E-SIGNATURE</button>}
+  {isCertificateOfEmploymentForm && isOwnerRole && <button style={{...btnBlack, background:'#9b7900', width:'auto', padding:'10px 16px', marginTop:0 }} onClick={openCoeSignatorySettings}>SIGNATORY SETTINGS</button>}
+  {isCertificateOfEmploymentForm && <span style={{fontSize:'11px',color:'#777',alignSelf:'center'}}>Save the COE as draft before sending it for signature. Final Print/PDF/Word unlock only after the assigned authorized signatory approves the current version.</span>}
   {isEmployeeNdaForm && <button style={{...btnBlack, width:'auto', padding:'10px 16px', marginTop:0 }} onClick={()=>downloadEmployeeNdaWord()}>DOWNLOAD WORD (LONG COUPON)</button>}
   {isResellerAgreementFormKey(selectedBatch1DocumentForm.key) && <button style={{...btnBlack, width:'auto', padding:'10px 16px', marginTop:0 }} onClick={()=>downloadResellerAgreementWord()}>DOWNLOAD WORD</button>}
   <button style={{...btnGray, width:'auto', padding:'10px 16px', marginTop:0 }} onClick={clearCurrentDocumentForm}>{editingCompanyDocumentRecordId?'CANCEL EDIT':'CLEAR FORM'}</button>
@@ -41878,6 +42278,8 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
          <div style={{ display:'flex', gap:'6px', flexWrap:'wrap' }}>
           <button style={{...btnGray, width:'auto', padding:'6px 9px', marginTop:0, fontSize:'11px' }} onClick={()=>viewCompanyDocumentRecord(record)}>VIEW</button>
           <button style={{...btnBlack, background:'#1a1a2e', width:'auto', padding:'6px 9px', marginTop:0, fontSize:'11px' }} onClick={()=>printCompanyDocumentRecord(record)}>PRINT</button>
+          {isCertificateOfEmploymentFormKey(record.form_key) && <button style={{...btnBlack, background:'#9b7900', width:'auto', padding:'6px 9px', marginTop:0, fontSize:'11px' }} onClick={()=>openCoeSignatureWorkflow(record)}>E-SIGN</button>}
+          {isCertificateOfEmploymentFormKey(record.form_key) && <button style={{...btnBlack, background:'#CA1B1B', width:'auto', padding:'6px 9px', marginTop:0, fontSize:'11px' }} onClick={()=>downloadCertificateOfEmploymentPdf({ form:findBatch1DocumentForm(record.form_key), values:getSavedDocumentValues(record), record })}>PDF</button>}
           {isCertificateOfEmploymentFormKey(record.form_key) && <button style={{...btnBlack, width:'auto', padding:'6px 9px', marginTop:0, fontSize:'11px' }} onClick={()=>downloadCertificateOfEmploymentWord({ form:findBatch1DocumentForm(record.form_key), values:getSavedDocumentValues(record), record })}>WORD</button>}
           {isEmployeeNdaFormKey(record.form_key) && <button style={{...btnBlack, width:'auto', padding:'6px 9px', marginTop:0, fontSize:'11px' }} onClick={()=>downloadEmployeeNdaWord({ form:findBatch1DocumentForm(record.form_key), values:getSavedDocumentValues(record), record })}>WORD</button>}
          {isResellerAgreementFormKey(record.form_key) ? (
@@ -50622,7 +51024,7 @@ const credit = inv?.reseller_id ? getResellerCreditBlockInfo(inv.reseller_id) : 
    <textarea value={otRequestReason} onChange={e=>setOtRequestReason(e.target.value)} maxLength={600} placeholder="Describe the specific tasks and products/orders handled (e.g., packed 85 donut boxes for morning delivery)." style={{...inputStyle,minHeight:'80px',resize:'vertical'}} />
    <label style={lblS}>Why was overtime necessary? *</label>
    <textarea value={otRequestJustification} onChange={e=>setOtRequestJustification(e.target.value)} maxLength={600} placeholder="Explain the specific deadline, unexpected issue, or operational need that could not wait until the next shift." style={{...inputStyle,minHeight:'80px',resize:'vertical'}} />
-   <p style={{fontSize:'11px',color:'#555',margin:'0 0 10px'}}>Complete both explanations (at least 15 characters and 3 words each). Generic or identical reasons are rejected. Production OT still requires supervisor verification and owner final approval.</p>
+   <p style={{fontSize:'11px',color:'#555',margin:'0 0 10px'}}>Complete both explanations (at least 15 characters and 3 words each). Generic or identical reasons are rejected. Overtime requests go directly to the owner for approval.</p>
   </>
  ):(
   <>
