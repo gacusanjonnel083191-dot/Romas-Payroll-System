@@ -43560,7 +43560,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  <p style={cps}>Items: {(po.purchase_order_items||[]).length} | Total: <strong>{php(total)}</strong> | Terms: {po.payment_terms||' '}</p>
  {po.notes && <p style={{...cps, fontStyle:'italic' }}> {po.notes}</p>}
  <div style={{ display:'flex', gap:'6px', flexWrap:'wrap', marginTop:'8px' }}>
- {(po.status || 'draft') === 'draft' && <PurchaseOrderDraftActions po={po} formatMoney={php} download={downloadGeneratedInvoiceFile} onError={showToast}
+ {(po.status || 'draft') === 'draft' && <PurchaseOrderDraftActions po={po} inventoryItems={inventoryItems} formatMoney={php} download={downloadGeneratedInvoiceFile} onError={showToast}
    buttonStyle={{...btnBlack, background:'#2d6a4f', width:'auto', padding:'6px 12px', marginTop:0, fontSize:'11px' }} />}
  <button style={{...btnBlack, background:'#2d6a4f', width:'auto', padding:'6px 12px', marginTop:0, fontSize:'11px' }} onClick={()=>printPO(po)}> PRINT PO</button>
  {po.status==='draft' && <button style={{...btnBlack, background:'#4a90d9', width:'auto', padding:'6px 12px', marginTop:0, fontSize:'11px' }} onClick={()=>updatePOStatus(po.id,'sent')}> MARK SENT</button>}

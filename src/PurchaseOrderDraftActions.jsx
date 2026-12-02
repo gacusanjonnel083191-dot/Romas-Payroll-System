@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import { purchaseOrderDetails, purchaseOrderWord } from './purchaseOrderWord.js'
 
-export default function PurchaseOrderDraftActions({ po, formatMoney, download, buttonStyle, onError }) {
+export default function PurchaseOrderDraftActions({ po, inventoryItems, formatMoney, download, buttonStyle, onError }) {
   const [open, setOpen] = useState(false)
-  const details = purchaseOrderDetails(po, formatMoney)
+  const details = purchaseOrderDetails(po, formatMoney, inventoryItems)
   const cell = { padding: '6px 8px', borderBottom: '1px solid #d6e4dc', textAlign: 'left' }
-  function downloadWord() {
+  async function downloadWord() {
     try {
-      download(details.number + '.docx', purchaseOrderWord(details))
+      const response = await fetch('/icon-192x192.png')
+      if (!response.ok) throw new Error('Logo unavailable')
+      const logo = new Uint8Array(await response.arrayBuffer())
+      download(details.number + '.docx', purchaseOrderWord(details, logo))
     } catch {
       onError('Could not download this purchase order. Please try again.', 'red')
     }
@@ -22,9 +25,10 @@ export default function PurchaseOrderDraftActions({ po, formatMoney, download, b
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead><tr>{details.headings.map(label => <th scope="col" key={label} style={cell}>{label}</th>)}</tr></thead>
           <tbody>{details.rows.map((row, i) => <tr key={i}>{row.map((value, j) => <td key={j} style={cell}>{value}</td>)}</tr>)}</tbody>
-          <tfoot><tr><th scope="row" colSpan={5} style={cell}>Total amount</th><td style={cell}>{details.total}</td></tr></tfoot>
+          <tfoot><tr><th scope="row" colSpan={4} style={cell}>{details.totalLabel}</th><td style={cell}>{details.total}</td></tr></tfoot>
         </table>
       </div>
+      {details.warning && <p>{details.warning}</p>}
       {details.notes && <p style={{ whiteSpace: 'pre-wrap' }}>Notes: {details.notes}</p>}
     </section>}
   </>
