@@ -15672,7 +15672,7 @@ function buildDeliveryInvoicePrintCSS() {
     }).join('');
 
     const computedTotal = lines.reduce((sum, line) => sum + line.amount, 0);
-    const invoiceTotal = safeNum(invoice.total_amount, computedTotal || 0) || computedTotal;
+    const invoiceTotal = safeNum(invoice.total_amount ?? computedTotal, computedTotal);
 
     return `
       <section class="invoice-page ${pageClass}">
@@ -16726,8 +16726,7 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
      .order('created_at', { ascending:false })
 
    if (error) throw error
-  const normalized = await normalizePaidInvoiceRows((data || []).filter(isSalesSummaryInvoiceCounted))
-   const withReturns = await attachReturnsToDeliveryInvoices(normalized)
+   const withReturns = await attachReturnsToDeliveryInvoices((data || []).filter(isSalesSummaryInvoiceCounted))
    return withReturns.sort(sortDeliveryInvoicesNewestFirst)
  }
 
@@ -16744,6 +16743,10 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
    const itemTotal = moneyRound(rows.reduce((sum, item) => sum + safeNum(item.total_price, safeNum(item.quantity,0) * safeNum(item.reseller_price,0)), 0))
    const headerTotal = moneyRound(invoice.total_amount ?? invoice.subtotal ?? 0)
    if (Math.abs(itemTotal - headerTotal) > 0.01) {
+     const credit = moneyRound(getInvoiceReturnRecordsForPrint(invoice).reduce((sum, row) => sum + safeNum(row.total_returned_amount), 0))
+     const withinCent = (a, b) => Math.abs(Math.round(a * 100) - Math.round(b * 100)) <= 1
+     if (credit > 0 && credit <= itemTotal && invoice.subtotal != null && invoice.total_amount != null &&
+         withinCent(itemTotal, Number(invoice.subtotal)) && withinCent(itemTotal - credit, headerTotal)) return ''
      return `Invoice total mismatch. Saved header is ${php(headerTotal)} but saved item rows total ${php(itemTotal)}. Please edit/recalculate the invoice before printing.`
    }
 
@@ -16754,13 +16757,23 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
    try {
      const dayInvoices = await getFreshDeliveryInvoicesForPrintByDate(date)
      if (dayInvoices.length === 0) { showToast(' No saved invoices for this date.','red'); return }
-     const invalid = dayInvoices.map(inv => ({ inv, error: validateDeliveryInvoiceForPrint(inv) })).find(row => row.error)
-     if (invalid) { showToast(` Print blocked for ${invalid.inv?.invoice_number || 'invoice'}: ${invalid.error}`, 'red'); return }
-     showToast(` Preparing ${dayInvoices.length} invoice image page(s) for Word...`)
-     await downloadDeliveryInvoiceWordImageFile(`Romas_Donuts_Invoices_11x16.5cm_${date}`, dayInvoices)
-     showToast(` Downloaded ${dayInvoices.length} verified invoice(s) as one 11 x 16.5 cm Word file.`)
+     const verified = []
+     const held = []
+     for (const invoice of dayInvoices) {
+       const reason = validateDeliveryInvoiceForPrint(invoice)
+       if (reason) held.push(`${invoice.invoice_number || invoice.id}: ${reason}`)
+       else verified.push(invoice)
+     }
+     if (held.length) {
+       const report = `Held for review (${held.length}):\n${held.join('\n')}`
+       if (!verified.length) { window.alert(`No invoices can be printed for ${date}.\n\n${report}`); return }
+       if (!window.confirm(`Print ${verified.length} of ${dayInvoices.length} invoices for ${date}?\n\n${report}`)) return
+     }
+     showToast(` Preparing ${verified.length} invoice page(s) for Word...`)
+     await downloadDeliveryInvoiceWordImageFile(`Romas_Donuts_Invoices_11x16.5cm_${date}`, verified)
+     showToast(` Downloaded ${verified.length} verified invoice(s) in one Word file.${held.length ? ' Held for review: ' + held.length + '.' : ''}`)
    } catch (err) {
-     showToast(' Failed to fetch fresh invoices for printing: ' + (err?.message || err), 'red')
+     showToast(' Could not prepare the invoice batch: ' + (err?.message || err), 'red')
    }
  }
 
