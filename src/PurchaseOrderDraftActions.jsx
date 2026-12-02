@@ -1,23 +1,25 @@
 import { useState } from 'react'
-import { purchaseOrderDetails, purchaseOrderWord } from './purchaseOrderWord.js'
+import { purchaseOrderDetails } from './purchaseOrderDetails.js'
 
 export default function PurchaseOrderDraftActions({ po, inventoryItems, formatMoney, download, buttonStyle, onError }) {
   const [open, setOpen] = useState(false)
   const details = purchaseOrderDetails(po, formatMoney, inventoryItems)
   const cell = { padding: '6px 8px', borderBottom: '1px solid #d6e4dc', textAlign: 'left' }
-  async function downloadWord() {
+  async function downloadExcel() {
     try {
-      const response = await fetch('/icon-192x192.png')
+      const [{ purchaseOrderExcel }, response] = await Promise.all([
+        import('./purchaseOrderExcel.js'), fetch('/icon-192x192.png'),
+      ])
       if (!response.ok) throw new Error('Logo unavailable')
       const logo = new Uint8Array(await response.arrayBuffer())
-      download(details.number + '.docx', purchaseOrderWord(details, logo))
+      download(details.number + '.xlsx', await purchaseOrderExcel(details, logo))
     } catch {
       onError('Could not download this purchase order. Please try again.', 'red')
     }
   }
   return <>
     <button type="button" style={buttonStyle} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'HIDE PO' : 'VIEW PO'}</button>
-    <button type="button" style={buttonStyle} onClick={downloadWord}>DOWNLOAD WORD</button>
+    <button type="button" style={buttonStyle} onClick={downloadExcel}>DOWNLOAD EXCEL</button>
     {open && <section aria-label={'Purchase order ' + details.number} style={{ order: 1, flex: '0 0 100%', minWidth: 0, background: 'white', padding: 12, boxSizing: 'border-box', borderRadius: 8, color: '#25392e' }}>
       <strong>Purchase Order · {details.number}</strong>
       <p>{details.metadata.map(([label, value]) => label + ': ' + value).join(' · ')}</p>
