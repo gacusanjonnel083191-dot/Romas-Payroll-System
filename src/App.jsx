@@ -34,8 +34,8 @@ import { createClient } from '@supabase/supabase-js'
 import ResellerCalculator from './ResellerCalculator.jsx'
 import { getResellerPaymentParts, getResellerPaymentTotal } from './resellerPaymentSplit.js'
 import OutletPerformance from './OutletPerformance.jsx'
-import CrateInventory from './CrateInventory.jsx'
-import { getMotherAccountCratePool, summarizeCratesRecordedToday, isRepeatedAccountCrateTrip } from './motherAccountCrates.js'
+import CrateInventory, { tripInfo, loadCrateDrivers } from './CrateInventory.jsx'
+import { getMotherAccountCratePool, summarizeCratesRecordedToday } from './motherAccountCrates.js'
 import { crateRequest } from './crateInventory.js'
 import RollingCartLoans from './RollingCartLoans.jsx'
 import EquipmentBuybackWorkspace from './features/equipmentBuyback/EquipmentBuybackWorkspace.jsx'
@@ -8003,6 +8003,7 @@ export default function App() {
  const [showPaymentFormMap, setShowPaymentFormMap] = useState({})
  const [paymentNotes, setPaymentNotes] = useState({})
  const [settlementRows, setSettlementRows] = useState({})
+ const [settlementDrivers,setSettlementDrivers]=useState(null)
  const [settlementCrates, setSettlementCrates] = useState({})
  const [motherAccountDailyCrates, setMotherAccountDailyCrates] = useState({})
  const [settlementSaving, setSettlementSaving] = useState({})
@@ -17433,9 +17434,13 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
 
   // Shared daily collection history for every outlet linked to a mother account.
  // Fetch only when the settlement card is opened, manually refreshed, or saved.
+ function settlementTrip(pool,entry) {
+  const daily=pool && motherAccountDailyCrates[pool.key+':'+today]
+  return daily?.status==='ready'?tripInfo(daily.summary.entries,pool,today,'collection',entry.driver||''):null
+ }
  async function refreshMotherAccountCratesForInvoice(inv) {
   const pool=getMotherAccountCratePool(inv.reseller_id,resellers,resellerAccounts)
-  if(!pool?.accountId)return {crates:0,covers:0,entries:[]}
+  if(!pool)throw new Error('Refresh the outlet list before recording crates.')
   const key=pool.key+':'+today
   setMotherAccountDailyCrates(p=>({...p,[key]:{...p[key],status:'loading',error:''}}))
   const {data,error}=await supabase.from('crate_inventory_events')
@@ -17470,6 +17475,7 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
  const crateDefaults = { delivered:'', returned:'', coverDelivered:'', coverReturned:'', dispatcher:'', driver:'', reference:'1', notes:'', requestId:crypto.randomUUID(), confirmed:false, ledgerAvailable:crateLedgerAvailable }
  setSettlementRows(p=>({...p,[inv.id]:rows}))
  setSettlementCrates(p=>({...p,[inv.id]:crateDefaults}))
+ if(inv.reseller_id && !settlementDrivers?.length) void loadCrateDrivers(supabase).then(setSettlementDrivers).catch(()=>setSettlementDrivers([]))
  setPaymentAmount(p=>({...p,[inv.id]:p[inv.id] || ''}))
  setPaymentMethod(p=>({...p,[inv.id]:p[inv.id] || 'Cash'}))
  setPaymentNotes(p=>({...p,[inv.id]:p[inv.id] || ''}))
@@ -17493,7 +17499,8 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
  function updateSettlementCrates(invoiceId, field, value) {
  setSettlementCrates(prev => {
  const current = prev[invoiceId] || { delivered:'', returned:'', coverDelivered:'', coverReturned:'', dispatcher:'', driver:'', notes:'', confirmed:false }
- return {...prev, [invoiceId]:{...current, [field]:value }}
+ const change=field==='driverChoice'?{manual:value==='__other',driver:value==='__other'?'':value}:{[field]:value}
+ return {...prev,[invoiceId]:{...current,...change,tripConfirmation:field==='tripConfirmation'?value:''}}
  })
  }
 
@@ -17514,9 +17521,9 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
  if(error)throw error
  return {...data,changed:!data.duplicate}
  }
- async function syncInvoiceSettlementCrates(inv) {
+ async function syncInvoiceSettlementCrates(inv, reference) {
  const entry=settlementCrates[inv.id] || {}
- const {data,error}=await supabase.rpc('crate_inventory_save',crateRequest({action:'collection',resellerId:inv.reseller_id,crates:entry.returned,covers:entry.coverReturned,day:today,driver:entry.driver||'',reference:entry.reference||'1',notes:entry.notes||'Received in production during settlement',invoiceId:inv.id,requestId:entry.requestId}))
+ const {data,error}=await supabase.rpc('crate_inventory_save',crateRequest({action:'collection',resellerId:inv.reseller_id,crates:entry.returned,covers:entry.coverReturned,day:today,driver:entry.driver||'',reference,notes:entry.notes||'Received in production during settlement',invoiceId:inv.id,requestId:entry.requestId}))
  if(error)throw error
  return {ok:true,saved:!data.duplicate,summary:getSettlementCrateSummary(inv)}
  }
@@ -17575,7 +17582,7 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
  if (!crateEntry.requestId) { showToast('Crate records could not be verified. Save payment without crate confirmation, or refresh and retry.','red'); return }
  try {
  if (!inv.reseller_id) throw new Error('Crate collection requires a reseller invoice.')
- if (String(crateEntry.driver||'').trim().length<2 || !String(crateEntry.reference||'').trim()) throw new Error('Enter the driver and trip/list reference.')
+ if (String(crateEntry.driver||'').trim().length<2) throw new Error('Select a driver for this pickup.')
  wholeCrateQuantity(crateEntry.returned, 'Crates collected')
  wholeCrateQuantity(crateEntry.coverReturned, 'Covers collected')
  } catch (validationError) { showToast(validationError.message, 'red'); return }
@@ -17593,12 +17600,20 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
  try {
  if (crateSummary.hasEntry) {
   const pool=getMotherAccountCratePool(inv.reseller_id,resellers,resellerAccounts)
-  if(pool?.accountId){
-   const groupHistory=await refreshMotherAccountCratesForInvoice(inv)
-   if(isRepeatedAccountCrateTrip(groupHistory.entries,crateEntry.driver,crateEntry.reference))
-    throw new Error('This driver trip/list was already recorded today for the mother account. Leave crates blank if repeated, or use a different reference for a genuinely new pickup.')
-  }
-  crateSyncResult=await syncInvoiceSettlementCrates(inv)
+  const preview=settlementTrip(pool,crateEntry)
+  if(!preview)throw new Error('Refresh today’s crate history before saving this pickup.')
+  const groupHistory=await refreshMotherAccountCratesForInvoice(inv)
+  const fresh=tripInfo(groupHistory.entries,pool,today,'collection',crateEntry.driver)
+  if(fresh.key!==preview.key || fresh.reference!==preview.reference)throw new Error('Crate history changed. Review the latest pickup before saving.')
+  if(fresh.entries.length && crateEntry.tripConfirmation!==fresh.key)throw new Error('Crates were already recorded today. Confirm a separate trip or clear both quantities.')
+  crateSyncResult=await syncInvoiceSettlementCrates(inv,fresh.reference)
+  const nextRequestId=crypto.randomUUID()
+  setSettlementCrates(p=>({...p,[inv.id]:{...p[inv.id],returned:'',coverReturned:'',driver:'',manual:false,notes:'',tripConfirmation:'',requestId:nextRequestId}}))
+
+
+
+
+
  }
  const { data:oldReturns } = await supabase.from('reseller_returns').select('id').eq('invoice_id', inv.id)
  const oldIds = (oldReturns || []).map(r => r.id).filter(Boolean)
@@ -47637,7 +47652,8 @@ const credit = inv?.reseller_id ? getResellerCreditBlockInfo(inv.reseller_id) : 
  const crateEntry = settlementCrates[inv.id] || { delivered:'', returned:'', coverDelivered:'', coverReturned:'', dispatcher:'', driver:'', notes:'', confirmed:false }
  const crateSummary = getSettlementCrateSummary(inv)
  const motherPool=getMotherAccountCratePool(inv.reseller_id,resellers,resellerAccounts)
- const motherDaily=motherPool?.accountId?motherAccountDailyCrates[motherPool.key+':'+today]:null
+ const motherDaily=motherPool?motherAccountDailyCrates[motherPool.key+':'+today]:null
+ const pickup=settlementTrip(motherPool,crateEntry)
  const cashTooHigh = summary.cashReceived > summary.dueBeforeCash
  const isSplitPayment = paymentMethod[inv.id] === 'Cash + GCash'
  return (
@@ -47676,9 +47692,9 @@ const credit = inv?.reseller_id ? getResellerCreditBlockInfo(inv.reseller_id) : 
  <td colSpan={7} style={{padding:12}}>
  <strong>Crates returned to production — this pickup only</strong>
  <p style={{fontSize:12,margin:'6px 0'}}>{motherPool?.accountId ? 'All outlets linked to this mother account mix crates. Record each driver trip only once, under whichever outlet is handled first. Do not split or repeat the same pickup.' : 'Use the driver’s per-outlet list. Enter the pickup once, even if paying several invoices. Leave quantities at zero when nothing was collected.'}</p>
- {motherPool?.accountId && <div role="status" style={{background:'#edf7ff',border:'1px solid #a9d5f5',borderRadius:9,padding:11,margin:'8px 0'}}>
+ {motherPool && <div role="status" style={{background:'#edf7ff',border:'1px solid #a9d5f5',borderRadius:9,padding:11,margin:'8px 0'}}>
  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}>
- <strong style={{color:'#183d60'}}>Crates already recorded today — {motherPool.name}</strong>
+ <strong style={{color:'#183d60'}}>Today’s crate pickups — {motherPool.name}</strong>
  <button type="button" disabled={motherDaily?.status==='loading'} onClick={()=>void refreshMotherAccountCratesForInvoice(inv).catch(()=>{})} style={{padding:'5px 9px',borderRadius:6,border:'1px solid #a9d5f5',background:'white',cursor:'pointer',fontSize:11}}>Refresh</button>
  </div>
  {motherDaily?.status==='ready' ? <>
@@ -47686,17 +47702,24 @@ const credit = inv?.reseller_id ? getResellerCreditBlockInfo(inv.reseller_id) : 
  {motherDaily.summary.entries.slice(0,4).map(entry=><div key={entry.id} style={{fontSize:11,color:'#47627a',marginTop:3}}>
  {entry.outletName} · {entry.crates} crates / {entry.covers} covers · {entry.driver} · List {entry.reference} · {entry.created_at ? new Date(entry.created_at).toLocaleTimeString('en-PH',{timeZone:'Asia/Manila',hour:'numeric',minute:'2-digit'}) : ''}
  </div>)}
- <p style={{fontSize:11,color:'#47627a',margin:'5px 0 0'}}>Shared daily total, not a new entry. Leave the fields below blank unless this is a separate pickup.</p>
+ <p style={{fontSize:11,color:'#47627a',margin:'5px 0 0'}}>Daily total. Leave the fields below blank unless this is a separate pickup.</p>
  </> : <p style={{fontSize:11,margin:'5px 0 0',color:motherDaily?.status==='error'?'#a11':'#47627a'}}>
  {motherDaily?.status==='error'?'Could not verify today’s shared crates. Refresh before recording more crates.':'Checking today’s shared collection records…'}
  </p>}
  </div>}
  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:10}}>
  {[['returned','Crates collected'],['coverReturned','Covers collected']].map(([field,label])=><label key={field}>{label}<input aria-label={label} type="number" min="0" step="1" value={crateEntry[field]||''} onChange={e=>updateSettlementCrates(inv.id,field,e.target.value)} style={{...inputStyle,marginBottom:0}} placeholder="0" /></label>)}
- <label>Driver<input aria-label="Collection driver" value={crateEntry.driver||''} onChange={e=>updateSettlementCrates(inv.id,'driver',e.target.value)} style={{...inputStyle,marginBottom:0}} /></label>
- <label>Trip / list reference<input aria-label="Collection trip reference" value={crateEntry.reference||'1'} onChange={e=>updateSettlementCrates(inv.id,'reference',e.target.value)} style={{...inputStyle,marginBottom:0}} /></label>
+ <label>Driver<select aria-label="Collection driver" value={crateEntry.manual?'__other':crateEntry.driver||''} onChange={e=>updateSettlementCrates(inv.id,'driverChoice',e.target.value)} style={{...inputStyle,marginBottom:0}}>
+ <option value="">{settlementDrivers===null?'Loading drivers…':'Select driver'}</option>
+ {settlementDrivers?.map(name=><option key={name}>{name}</option>)}
+ <option value="__other">Other driver</option></select>
+ {settlementDrivers?.length===0&&<small>Driver list unavailable. Choose Other driver.</small>}</label>
+ {crateEntry.manual&&<label>Driver name<input value={crateEntry.driver||''} onChange={e=>updateSettlementCrates(inv.id,'driver',e.target.value)} style={inputStyle}/></label>}
+ <label>Trip reference (automatic)<output style={{...inputStyle,display:'block',marginBottom:0}}>{crateEntry.driver?.trim()&&pickup?pickup.reference:'—'}</output></label>
+ <label>Remarks (Optional)<input aria-label="Crate remarks" value={crateEntry.notes||''} onChange={e=>updateSettlementCrates(inv.id,'notes',e.target.value)} style={{...inputStyle,marginBottom:0}}/></label>
  </div>
- <p style={{fontSize:12,margin:'6px 0'}}>Save settlement updates the mother account’s shared crates (or the independent outlet’s crates) and production stock. A genuinely new trip needs a different reference.</p>
+ {crateSummary.hasEntry && pickup?.entries.length>0 && <label style={{display:'block',padding:10,fontWeight:700}}><input type="checkbox" checked={crateEntry.tripConfirmation===pickup.key} onChange={e=>updateSettlementCrates(inv.id,'tripConfirmation',e.target.checked?pickup.key:'')}/> Crates already recorded today. I confirm this is a separate trip.</label>}
+ <p style={{fontSize:12,margin:'6px 0'}}>Saving updates the outlet or shared account and production stock. Leave both quantities at zero for a pickup already recorded.</p>
  </td></tr>}
  </tbody></table></div>
  <div style={{ display:'grid', gridTemplateColumns:isMobile?'1fr':'repeat(5, 1fr)', gap:'8px', marginBottom:'12px' }}>

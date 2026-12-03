@@ -4,12 +4,17 @@ import {listCrateInventoryPools} from './motherAccountCrates.js'
 const cell={padding:'12px 10px',borderBottom:'1px solid #eee',textAlign:'left',verticalAlign:'top'}
 const button={minHeight:40,padding:'8px 12px',border:'1px solid #ccc',borderRadius:7,background:'#fff',color:'#222',cursor:'pointer',fontFamily:'inherit'}
 const input={width:'100%',minHeight:42,padding:8,border:'1px solid #bbb',borderRadius:6,boxSizing:'border-box'}
-function tripInfo(events, row, day, action, driver) {
+export function tripInfo(events, row, day, action, driver) {
  const ids=new Set(row.outletIds.map(String))
  const entries=events.filter(e=>e.business_date===day && e.action===action && ids.has(String(e.location_key)))
  const same=entries.filter(e=>String(e.driver||'').trim().toLowerCase()===driver.trim().toLowerCase())
  const last=same.reduce((n,e)=>{const v=Number(e.reference);return Number.isSafeInteger(v)?Math.max(v,n):n},0)
  return {entries,reference:String(last+1),key:JSON.stringify([day,driver,entries.map(e=>e.id).sort()])}
+}
+export async function loadCrateDrivers(client) {
+ const {data,error}=await client.from('employees').select('full_name').eq('is_active',true).ilike('position','%driver%').order('full_name')
+ if(error)throw error
+ return [...new Set(data.map(d=>d.full_name?.trim()).filter(Boolean))]
 }
 export default function CrateInventory({client,resellers,accounts=[],today,adminRole,onSettle}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[search,setSearch]=useState(''),[edit,setEdit]=useState(null),[history,setHistory]=useState(null),[legacy,setLegacy]=useState(null)
@@ -20,9 +25,8 @@ export default function CrateInventory({client,resellers,accounts=[],today,admin
   let active=true
   async function roster(){
    try{
-    const {data,error}=await client.from('employees').select('full_name').eq('is_active',true).ilike('position','%driver%').order('full_name')
-    if(error)throw error
-    if(active)setDrivers([...new Set(data.map(d=>d.full_name?.trim()).filter(Boolean))])
+    const names=await loadCrateDrivers(client)
+    if(active)setDrivers(names)
    }catch{if(active)setDrivers([])}
   }
   void roster()
