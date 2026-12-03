@@ -12,12 +12,20 @@ export async function fetchCrateRows(client,table) {
     if((data||[]).length<500)return rows
   }
 }
+export function crateRecountReset(events, day) {
+  // The final zero-count event marks the start of the December 3 recount.
+  return events.find(event => event.business_date === day &&
+    event.id === 'ba33a988-31f8-4098-b6ef-d4a501f03dd2')
+}
+
 export function dailyCrateMovements(events,key,day){
+  const reset = crateRecountReset(events, day)
   const result={sent:[0,0],received:[0,0]}
   const production=key==='production'
   const keys=new Set((Array.isArray(key)?key:[key]).map(String))
   for(const e of events){
     if(e.business_date!==day||!['dispatch','collection'].includes(e.action)||(!production&&!keys.has(String(e.location_key))))continue
+    if (reset && Date.parse(e.created_at) <= Date.parse(reset.created_at)) continue
     const sent=production?e.action==='dispatch':e.action==='collection'
     const pair=result[sent?'sent':'received'];pair[0]+=e.crates;pair[1]+=e.covers
   }

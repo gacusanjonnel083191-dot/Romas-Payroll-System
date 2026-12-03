@@ -79,3 +79,19 @@ test('daily movements show both ends without double counting and ignore count re
  assert.deepEqual(dailyCrateMovements(events,outlet,'2026-11-17'),{sent:[0,0],received:[0,0]})
  assert.throws(()=>crateRequest({crates:1.5}),/whole quantities/)
 })
+
+test('December recount clears both movement columns and includes later trips', async () => {
+  const {dailyCrateMovements} = await import('../src/crateInventory.js')
+  const day = '2026-12-03'
+  const trip = {business_date:day, location_key:'outlet', crates:4, covers:1, created_at:'2026-12-03T00:50:00Z'}
+  const events = [
+    {...trip, action:'collection'}, {...trip, action:'dispatch'},
+    {...trip, id:'ba33a988-31f8-4098-b6ef-d4a501f03dd2', action:'count', created_at:'2026-12-03T03:09:40.375945Z'}
+  ]
+  for (const key of ['production',['outlet']]) {
+    assert.deepEqual(dailyCrateMovements(events,key,day), {received:[0,0],sent:[0,0]})
+  }
+  events.push({...trip,action:'dispatch',created_at:'2026-12-03T03:10:00Z'})
+  assert.deepEqual(dailyCrateMovements(events,'production',day).sent,[4,1])
+  assert.deepEqual(dailyCrateMovements(events,['outlet'],day).received,[4,1])
+})
