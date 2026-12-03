@@ -11,6 +11,7 @@ import { canViewEmployeeDeliverySummary } from './employeeDeliverySummaryPolicy.
 import { SEASONAL_BOXES, seasonalBoxFor, assertWholeSeasonalBoxes, physicalDonutQuantity, expandSeasonalProductionItems, seasonalPackingSummary } from './seasonalBoxPolicy.js'
 import { dailyPosClosing } from './posClosingSummary.js'
 import StaffScheduler from './StaffScheduler.jsx'
+import ResearchDevelopment from './ResearchDevelopment.jsx'
 import EmployeeSchedule from './EmployeeSchedule.jsx'
 import { usesMinuteAttendancePolicy, usesOvertimeThresholdPolicy, usesEarlyArrivalStartPolicy, usesShortShiftMealPolicy, SHORT_SHIFT_MAX_MINUTES, creditedAttendanceStartMinute, payableOvertimeMinutes, policyBreakMinutes, policyOvertimeBasis } from './attendancePolicy20261006.js'
 import PurchaseOrderDraftActions from './PurchaseOrderDraftActions.jsx'
@@ -20671,6 +20672,9 @@ function canAccess(tab) {
 const role = normalizeAdminRole(adminRole)
 if (tab === 'customerOrders') return ONLINE_FORECAST_ENABLED && !!role
 if (tab === 'returnsMonitor' && canViewSherylReturns) return true
+ if (tab === 'research') return !!(adminAuthUser?.id && adminAuthProfile?.is_active &&
+ adminAuthProfile.auth_user_id === adminAuthUser.id && ['owner','supervisor','asst_supervisor'].includes(role) &&
+ getAdminAuthRoles(adminAuthProfile).includes(role))
  if (tab === 'supervisorAi') return !!(adminAuthUser?.id && adminAuthProfile?.is_active &&
    String(adminAuthProfile.auth_user_id) === String(adminAuthUser.id) &&
    ((adminAuthUser.id === 'a03bec87-2fc0-42e2-bd8c-63fb01cbe8a8' && role === 'supervisor') ||
@@ -35749,6 +35753,7 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
  roles:['owner','manager','hr','supervisor','asst_supervisor'] },
  { key:'cartLoans', icon:'🛒', label:'Rolling Cart Loans',
  tabs:[{key:'cartLoans',label:'Cart Loans & Payments'}], roles:['owner'] },
+ { key:'research', icon:'🧪', label:'R&D', tabs:[{key:'research',label:'Research & Development'}], roles:['owner','supervisor','asst_supervisor'] },
  { key:'sops', icon:'\uD83D\uDCD8', label:'SOP Library',
  tabs:[{key:'sops',label:'SOP Control Center'}],
  roles:['owner','manager','hr','supervisor','asst_supervisor'] },
@@ -35784,7 +35789,7 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
  tabs:[{key:'franchise',label:'Franchise'}],
  roles:['owner'] },
  ]
- const visibleSections = SECTIONS.filter(s => (s.key !== 'customerOrders' || ONLINE_FORECAST_ENABLED) && (s.key !== 'supervisorAi' || canAccess('supervisorAi')) && (s.roles.includes(adminRole||'owner') || (s.key === 'sales' && (invoiceDeletionAccess.can_request || invoiceDeletionAccess.can_review)) || (s.key === 'returnsMonitor' && canViewSherylReturns)))
+ const visibleSections = SECTIONS.filter(s => (s.key !== 'research' || canAccess('research')) && (s.key !== 'customerOrders' || ONLINE_FORECAST_ENABLED) && (s.key !== 'supervisorAi' || canAccess('supervisorAi')) && (s.roles.includes(adminRole||'owner') || (s.key === 'sales' && (invoiceDeletionAccess.can_request || invoiceDeletionAccess.can_review)) || (s.key === 'returnsMonitor' && canViewSherylReturns)))
  const currentSection = visibleSections.find(s => s.tabs.some(t => t.key === activeTab)) || visibleSections[0]
  const visibleSubTabs = currentSection.tabs.filter(t => t.key === 'documents' || canAccess(t.key))
  const adminDataDenseTabs = new Set(['posMonitor','tomorrowForecast','attendance','payroll','payrollHistory','remittance','dtr','bankDisbursement','inventory','sales','analytics','payablesMain'])
@@ -50286,6 +50291,7 @@ const credit = inv?.reseller_id ? getResellerCreditBlockInfo(inv.reseller_id) : 
  )}
 
  {/* SOP LIBRARY */}
+ {activeTab==='research' && canAccess('research') && <ResearchDevelopment key={adminAuthUser.id+normalizedAdminRole} supabase={supabase} role={normalizedAdminRole} />}
  {activeTab==='sops' && canAccess('sops') && (
  <div>
  <div style={{ display:'flex', justifyContent:'space-between', alignItems:isMobile?'flex-start':'center', flexDirection:isMobile?'column':'row', gap:'10px', marginBottom:'14px' }}>

@@ -1,0 +1,108 @@
+.roma-rd {
+  background: white;
+  padding: clamp(12px, 3vw, 28px);
+  border-radius: 16px;
+  color: #332721;
+  overflow-wrap: anywhere;
+}
+.roma-rd fieldset {
+  min-width: 0;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+.roma-rd :is(button, input, select, textarea) {
+  font: inherit;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #ddd5cd;
+  border-radius: 9px;
+  background: white;
+  color: inherit;
+  padding: 10px;
+  margin: 4px 3px 4px 0;
+}
+.roma-rd :is(button, summary) {
+  cursor: pointer;
+  font-weight: 600;
+}
+.roma-rd button:hover {
+  border-color: #bd2525;
+}
+.roma-rd .primary {
+  background: #b71919;
+  color: white;
+}
+.roma-rd :is(details, article, form) {
+  padding: 14px 0;
+  border-top: 1px solid #eee;
+  margin-top: 12px;
+}
+.roma-rd table {
+  width: 100%;
+  font-size: clamp(11px, 2vw, 15px);
+  table-layout: fixed;
+}
+.roma-rd th:first-child {
+  width: 43%;
+  text-align: left;
+}
+.roma-rd td:not(:first-child) {
+  text-align: center;
+}
+.roma-rd tr:nth-child(even) {
+  background: #fff8e9;
+}
+.roma-rd input[type="checkbox"] {
+  width: 21px;
+  height: 21px;
+  accent-color: #b71919;
+  cursor: pointer;
+}
+.roma-rd .products {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 12px;
+}
+.roma-rd .products button {
+  padding: 20px;
+  text-align: left;
+  background: #fffbef;
+}
+.roma-rd strong {
+  display: block;
+  font-size: 18px;
+  margin-bottom: 10px;
+}
+.roma-rd p {
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+.roma-rd h4 {
+  margin: 0;
+}
+.roma-rd textarea,
+.roma-rd form label {
+  display: block;
+  width: 100%;
+  margin: 10px 0;
+}
+.roma-rd textarea {
+  min-height: 115px;
+}
+.roma-rd img {
+  width: 100%;
+  cursor: zoom-in;
+  object-fit: contain;
+}
+@media print {
+  body:has(.roma-rd) *:not(:has(.roma-rd), .roma-rd, .roma-rd *) {
+    display: none !important;
+  }
+  .roma-rd :is(button, form, label, a, [role="status"]) {
+    display: none !important;
+  }
+  .roma-rd article {
+    break-inside: avoid;
+  }
+}
