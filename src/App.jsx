@@ -19142,8 +19142,9 @@ return !['cancelled','canceled','void','voided','deleted'].includes(s)
  if (!expenseForm.amount || Number(expenseForm.amount) <= 0) { showToast(' Please enter a valid amount.','red'); return }
  setSavingExpense(true)
  const amt = Number(expenseForm.amount)
- const status = amt >= EXPENSE_APPROVAL_THRESHOLD? 'pending': 'approved'
- const { error } = await supabase.from('daily_expenses').insert({...expenseForm, expense_date:expenseForm.expense_date || today, amount:amt, status, encoded_by:currentAdminLabel })
+ const status = !isOwnerRole && amt >= EXPENSE_APPROVAL_THRESHOLD ? 'pending' : 'approved'
+ const ownerApproval = isOwnerRole ? { approved_by:currentAdminLabel, approved_at:new Date().toISOString() } : {}
+ const { error } = await supabase.from('daily_expenses').insert({...expenseForm, expense_date:expenseForm.expense_date || today, amount:amt, status, encoded_by:currentAdminLabel, ...ownerApproval })
  if (error) { showToast(' Failed: '+error.message,'red'); setSavingExpense(false); return }
  showToast(status==='pending'?` Expense submitted awaiting Owner approval (${php(amt)} PHP 500.00)`:` Expense of ${php(amt)} recorded!`)
  setExpenseForm({ expense_date:today, category:'Transportation/Fuel', amount:'', description:'' })
