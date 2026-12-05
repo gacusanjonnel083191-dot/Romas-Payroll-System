@@ -25,6 +25,7 @@ import {
 } from './productionForecastPolicy.js'
 import {summarizeAcceptedOnlineOrders} from './customerOrderForecast.js'
 import StaffOrderQueue from './customerOrders/StaffOrderQueue.jsx'
+import RetailInvoicesForDeliveryDay from './customerOrders/RetailInvoicesForDeliveryDay.jsx'
 import {callStaffOrdering} from './customerOrders/staffApi.mjs'
 import {countActiveCustomerOrders} from './customerOrders/orderNotifications.mjs'
 import './customerOrders/embedded.css'
@@ -46712,7 +46713,7 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
  </button>
  )}
  {invoiceDayFilter!== 'all' && deliveryInvoices.filter(i=>getInvoiceDeliveryDate(i)===invoiceDayFilter).length > 0 && (
- <button style={{...btnBlack, background:'#1a1a2e', width:'auto', padding:'9px 14px', marginTop:0, fontSize:'12px' }} onClick={()=>printAllDailyInvoices(invoiceDayFilter)}> PRINT ALL ({invoiceDayFilter})</button>
+ <button style={{...btnBlack, background:'#1a1a2e', width:'auto', padding:'9px 14px', marginTop:0, fontSize:'12px' }} onClick={()=>printAllDailyInvoices(invoiceDayFilter)}> PRINT ALL RESELLER ({invoiceDayFilter})</button>
  )}
  <button style={{...btnYellow, padding:'9px 16px' }} onClick={async ()=>{
  const willOpen = !showCreateInvoice
@@ -46811,6 +46812,8 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
 : 'Type any saved delivery date using YYYY-MM-DD, month name, or numeric date format. You can also search reseller, invoice number, area, or address.'}
  </p>
  </div>
+
+ {ONLINE_FORECAST_ENABLED && <RetailInvoicesForDeliveryDay client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} day={invoiceDayFilter} search={invoiceSearchTerm} />}
 
  {orderCutoffStatus.locked && (
  <div style={{ background:'#fff5f5', border:'2px solid #ca1b1b', borderRadius:'14px', padding:'14px', marginBottom:'16px', boxShadow:'0 4px 12px rgba(202,27,27,0.10)' }}>
