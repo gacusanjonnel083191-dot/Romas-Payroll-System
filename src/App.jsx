@@ -61,6 +61,7 @@ const supabaseUrl = import.meta.env.VITE_MAIN_APP_SUPABASE_URL || 'https://hebbu
 const supabaseKey = import.meta.env.VITE_MAIN_APP_SUPABASE_ANON_KEY || `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhlYmJ1bmxuemtsYXZra3VndHpzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkwMTU5MDgsImV4cCI6MjA5NDU5MTkwOH0.mdgYJBoRvHQcf-Tn-1AbTN-rnB5pPxOCSTxGlUrgJpg`
 const ONLINE_FORECAST_ENABLED = import.meta.env.VITE_PUBLIC_ORDERING_ENABLED === 'true'
 const EVENT_PREORDERS_ENABLED = import.meta.env.VITE_EVENT_PREORDERS_ENABLED === 'true'
+const ADMIN_ROLE_VALUES = ['owner','manager','admin','pos_admin','hr','payroll','supervisor','asst_supervisor']
 const supabase = createClient(supabaseUrl, supabaseKey)
 const EMPLOYEE_SELECT_FIELDS = 'id,employee_code,full_name,position,shift_start,shift_end,daily_rate,is_active,created_at,is_admin,has_sss,has_pagibig,has_philhealth,hire_date,sick_leave_balance,vacation_leave_balance,profile_photo_url,pay_type,hourly_rate,grace_period_minutes,date_of_birth,gender,civil_status,home_address,contact_number,emergency_contact_name,emergency_contact_number,employment_type,department,sil_balance,work_location,location_lat,location_lng,location_radius,admin_role,extra_roles,payroll_cost_type,regular_holiday_pay_eligible,special_holiday_pay_eligible,payroll_basis,monthly_salary,semi_monthly_salary,annual_working_days,overtime_pay_eligible,undertime_deduction_applicable,attendance_required_for_pay,absence_deduction_applicable,night_differential_pay_eligible,bank_name,bank_account_number,bank_account_name,strict_camera_timein,sss_no,pagibig_no,philhealth_no,tin_no'
 
@@ -8600,7 +8601,6 @@ export default function App() {
  }, [adminMode, activeTab, salesView])
 
  // Security & Owner Control Lockdown v1 helpers 
- const ADMIN_ROLE_VALUES = ['owner','manager','admin','pos_admin','hr','payroll','supervisor','asst_supervisor']
  const normalizedAdminRole = String(adminRole || '').trim().toLowerCase()
  const isOwnerRole = normalizedAdminRole === 'owner'
  const isPayrollRole = normalizedAdminRole === 'payroll'
@@ -11336,6 +11336,25 @@ Cancel = create batch record only for existing stock.`)
  if (error) console.warn('loadEmployeeCharges:', error)
  setEmployeeCharges(data || [])
  setChargesLoading(false)
+ }
+ async function loadCompanyDocumentRecords() {
+  setCompanyDocumentRecordsLoading(true)
+  try {
+   const { data, error } = await supabase
+    .from('company_document_records')
+    .select('*')
+    .order('created_at', { ascending:false })
+    .limit(500)
+
+   if (error) throw error
+   setCompanyDocumentRecords(data || [])
+  } catch (err) {
+   console.warn('loadCompanyDocumentRecords:', err)
+   showToast('Failed to load document records: ' + (err?.message || err), 'red')
+   setCompanyDocumentRecords([])
+  } finally {
+   setCompanyDocumentRecordsLoading(false)
+  }
  }
  async function loadOwnerActionCenter() {
   await Promise.all([loadCompanyDocumentRecords(), loadEmployeeCharges()])
@@ -21707,15 +21726,15 @@ if (role === 'owner') return true
 
  // Dashboard Analytics 
  async function loadDashboardCharts() {
- const year = today.slice(0,4)
- // Monthly attendance for last 6 months
- const months = Array.from({length:6}, (_,i) => {
- const d = new Date(); d.setMonth(d.getMonth()-i)
- return d.toISOString().slice(0,7)
- }).reverse()
+ // Build real month boundaries from the app's Philippine business date.
+ const [calendarYear, calendarMonth] = today.split('-').map(Number)
+ const year = String(calendarYear)
+ const monthStart = offset => new Date(Date.UTC(calendarYear, calendarMonth - 1 + offset, 1)).toISOString().slice(0,10)
+ const months = Array.from({length:6}, (_,i) => ({ start:monthStart(i-5), end:monthStart(i-4) }))
  const stats = []
- for (const m of months) {
- const { data } = await supabase.from('attendance_logs').select('status').gte('attendance_date', m+'-01').lte('attendance_date', m+'-31')
+ for (const {start,end} of months) {
+ const m = start.slice(0,7)
+ const { data } = await supabase.from('attendance_logs').select('status').gte('attendance_date', start).lt('attendance_date', end)
  stats.push({
  month: m,
  present: data?.filter(l=>l.status!=='Absent'&&l.status).length||0,
@@ -36480,25 +36499,6 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
   }
  }
 
- async function loadCompanyDocumentRecords() {
-  setCompanyDocumentRecordsLoading(true)
-  try {
-   const { data, error } = await supabase
-    .from('company_document_records')
-    .select('*')
-    .order('created_at', { ascending:false })
-    .limit(500)
-
-   if (error) throw error
-   setCompanyDocumentRecords(data || [])
-  } catch (err) {
-   console.warn('loadCompanyDocumentRecords:', err)
-   showToast('Failed to load document records: ' + (err?.message || err), 'red')
-   setCompanyDocumentRecords([])
-  } finally {
-   setCompanyDocumentRecordsLoading(false)
-  }
- }
 
  function getCompanyDocumentRecordStatusColor(status) {
   const s = String(status || '').toLowerCase()
