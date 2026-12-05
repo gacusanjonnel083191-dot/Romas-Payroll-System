@@ -10,6 +10,7 @@ const variants=[{id:'shell-id',name:'Shells'},{id:'ring-id',name:'Rings'}]
 const ordered=[{variant_name:six.name,quantity:2,retail_price:160},{variant_name:twelve.name,quantity:1,retail_price:315}]
 const source=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8')
 test('two box sizes preserve retail and discount calculations',()=>{
+ assert.deepEqual(SEASONAL_BOXES.map(x=>x.name),['Christmas Donuts - 6-piece box','Christmas Donuts - 12-piece box'])
  assert.deepEqual(SEASONAL_BOXES.map(x=>[x.pieces,x.shells,x.rings,x.price]),[[6,3,3,160],[12,5,7,315]])
  assert.equal(ordered.reduce((sum,r)=>sum+r.quantity*r.retail_price,0),635)
  assert.equal(ordered.reduce((sum,r)=>sum+r.quantity*r.retail_price*0.8,0),508)
@@ -40,6 +41,8 @@ test('fractional, negative and nonnumeric box quantities are blocked; returns al
  for(const quantity of [0,1,'2','']) assert.doesNotThrow(()=>assertWholeSeasonalBoxes([{variant_name:six.name,quantity}]))
  assert.throws(()=>assertWholeSeasonalBoxes([{variant_name:twelve.name,returned_qty:0.5}],'returned_qty'))
  assert.equal(seasonalBoxFor({product_name:six.name}).pieces,6)
+ assert.equal(seasonalBoxFor('Spooky Donuts - 6-piece box').pieces,6)
+ assert.equal(seasonalBoxFor('Spooky Donuts - 12-piece box').pieces,12)
  assert.equal(seasonalBoxFor('Shells'),null)
 })
 test('selected date, voids and deletion exclusions apply before box expansion',()=>{
@@ -48,13 +51,22 @@ test('selected date, voids and deletion exclusions apply before box expansion',(
  assert.equal(rows.length,1)
  assert.equal(rows.flatMap(x=>expandSeasonalProductionItems(x.delivery_invoice_items,variants)).reduce((s,x)=>s+x.quantity,0),24)
 })
-test('all invoice print formats include ordered boxes without blank seasonal rows',()=>{
+test('invoice print order recognizes Christmas names and historical Spooky names',()=>{
  const a=source.indexOf('  const DELIVERY_INVOICE_PRODUCT_ORDER ='),b=source.indexOf('  function sortDeliveryInvoiceItems',a)
- const c=source.indexOf('  function getInvoiceProductOrderForItems('),d=source.indexOf(' function getDeliveryInvoicePrintData(',c)
- const ctx=vm.createContext({SEASONAL_BOXES,seasonalBoxFor})
- vm.runInContext(source.slice(a,b)+"\nfunction normalizeDonutVariantName(x){return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'')}\n"+source.slice(c,d)+';this.rows=getInvoiceProductOrderForItems',ctx)
- assert(!ctx.rows([]).some(row=>seasonalBoxFor(row.label)))
- for(const box of SEASONAL_BOXES) assert(ctx.rows([{variant_name:box.name,quantity:1}]).some(row=>row.aliases.includes(box.name)))
+ const ctx=vm.createContext({SEASONAL_BOXES})
+ vm.runInContext(source.slice(a,b)+';this.rows=DELIVERY_INVOICE_PRODUCT_ORDER',ctx)
+ for(const box of SEASONAL_BOXES) assert(ctx.rows.some(row=>row.label===box.printLabel && row.aliases.includes(box.name) && box.aliases.every(alias=>row.aliases.includes(alias))))
+})
+test('historical invoice reprints retain the original product name and amount',()=>{
+ const a=source.indexOf('  const DELIVERY_INVOICE_PRODUCT_ORDER ='),b=source.indexOf('  function sortDeliveryInvoiceItems',a)
+ const c=source.indexOf('  function getOrderedInvoicePrintLines('),d=source.indexOf(' function getDeliveryInvoicePrintData(',c)
+ const ctx=vm.createContext({SEASONAL_BOXES,seasonalBoxFor,sortDeliveryInvoiceItems:items=>items,safeNum:(value,fallback=0)=>Number.isFinite(Number(value))?Number(value):fallback,getInvoiceItemUnsoldQuantity:()=>0,normalizeDonutVariantName:value=>String(value||'').toLowerCase().replace(/[^a-z0-9]/g,'')})
+ vm.runInContext(source.slice(a,b)+source.slice(c,d)+';this.print=getOrderedInvoicePrintLines',ctx)
+ const old=ctx.print({},[{variant_name:'Spooky Donuts - 6-piece box',quantity:2,reseller_price:128,total_price:256}])[0]
+ const current=ctx.print({},[{variant_name:six.name,quantity:2,reseller_price:128,total_price:256}])[0]
+ assert.equal(old.productLabel,'Spooky Donuts - 6-piece box')
+ assert.equal(current.productLabel,six.name)
+ assert.equal(old.amount,current.amount)
 })
 test('main forecast expands selected invoices and internal transfers; production screen totals reconcile',()=>{
  const a=source.indexOf(' function getProductionForecastInvoices('),b=source.indexOf(' function openInvoiceDeletionCenter',a)

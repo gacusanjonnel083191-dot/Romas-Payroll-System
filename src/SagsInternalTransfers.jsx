@@ -103,7 +103,7 @@ export default function SagsInternalTransfers({ supabase, adminRole, onReceived 
     <button type="button" onClick={() => { if (!open) refresh().catch(err => setError(err.message || 'Unable to load SAGS transfers.')); setOpen(value => !value) }} style={{ border:0, background:'transparent', color:'#9b1717', fontWeight:900, fontSize:16, cursor:'pointer', padding:0 }}>
       {open ? '▾' : '▸'} SAGS Internal Transfers
     </button>
-    <p style={{ fontSize:12, color:'#555', margin:'5px 0 0' }}>Record donuts sent to SAGS without a reseller invoice or sales amount. POS records the sale when a customer buys them. For Spooky Donuts, enter whole boxes; POS stock and sales are counted in boxes, while production expands the contents.</p>
+    <p style={{ fontSize:12, color:'#555', margin:'5px 0 0' }}>Record donuts sent to SAGS without a reseller invoice or sales amount. POS records the sale when a customer buys them. For Christmas Donuts, enter whole boxes; POS stock and sales are counted in boxes, while production expands the contents.</p>
     {open && <div style={{ marginTop:12 }}>
       {error && <p role="alert" style={{ color:'#b91c1c', fontWeight:700 }}>{error}</p>}
       {message && <p role="status" style={{ color:'#166534', fontWeight:700 }}>{message}</p>}

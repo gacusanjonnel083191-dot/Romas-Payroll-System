@@ -1,18 +1,18 @@
 // Sales and POS quantities are BOXES. Only production planning expands them.
 export const SEASONAL_BOXES = Object.freeze([
-  Object.freeze({ name:'Spooky Donuts - 6-piece box', code:'SPOOKY-6', printLabel:'Spooky 6pc BOX', price:160, pieces:6, shells:3, rings:3 }),
-  Object.freeze({ name:'Spooky Donuts - 12-piece box', code:'SPOOKY-12', printLabel:'Spooky 12pc BOX', price:315, pieces:12, shells:5, rings:7 }),
+  Object.freeze({ name:'Christmas Donuts - 6-piece box', code:'SPOOKY-6', printLabel:'Christmas 6pc BOX', aliases:['Spooky Donuts - 6-piece box','Spooky 6pc BOX'], price:160, pieces:6, shells:3, rings:3 }),
+  Object.freeze({ name:'Christmas Donuts - 12-piece box', code:'SPOOKY-12', printLabel:'Christmas 12pc BOX', aliases:['Spooky Donuts - 12-piece box','Spooky 12pc BOX'], price:315, pieces:12, shells:5, rings:7 }),
 ])
 const key = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 export function seasonalBoxFor(value) {
   const name = typeof value === 'string' ? value : value?.variant_name || value?.product_name || value?.name
-  return SEASONAL_BOXES.find(box => [box.name, box.printLabel].some(label => key(label) === key(name))) || null
+  return SEASONAL_BOXES.find(box => [box.name, box.printLabel, ...box.aliases].some(label => key(label) === key(name))) || null
 }
 export function assertWholeSeasonalBoxes(items = [], quantityField = 'quantity') {
   for (const item of items) {
     if (!seasonalBoxFor(item)) continue
     const quantity = Number(item[quantityField] ?? 0)
-    if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error('Spooky Donuts quantities must be whole boxes. Choose the 6-piece or 12-piece box; individual pieces are not sold.')
+    if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error('Christmas Donuts quantities must be whole boxes. Choose the 6-piece or 12-piece box; individual pieces are not sold.')
   }
 }
 export function physicalDonutQuantity(item = {}, quantityField = 'quantity') {

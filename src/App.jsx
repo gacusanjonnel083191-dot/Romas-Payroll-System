@@ -15834,7 +15834,7 @@ function buildDeliveryInvoicePrintCSS() {
       { label:'Choco Lollisticks', aliases:['Choco Lollisticks', 'Choco Lollistick', 'Choco Lollistiks'] },
       { label:'M-Puff', aliases:['M-Puff'] },
       { label:'Giant Donut', aliases:['Giant Donut'] },
-      ...SEASONAL_BOXES.map(box => ({ label:box.printLabel, aliases:[box.name] }))
+      ...SEASONAL_BOXES.map(box => ({ label:box.printLabel, aliases:[box.name,...box.aliases] }))
     ];
 
   function sortDeliveryInvoiceItems(items) {
@@ -15925,10 +15925,11 @@ function buildDeliveryInvoicePrintCSS() {
       const qty = safeNum(item?.delivered_quantity ?? item?.actual_quantity ?? item?.quantity, 0);
       if (qty <= 0) return [];
       const name = item.variant_name || item.product_name || item.name || '';
+      const oldSeasonalLabel = seasonalBoxFor(name)?.aliases.some(alias => normalizeDonutVariantName(alias) === normalizeDonutVariantName(name));
       const price = safeNum(item.reseller_price ?? item.unit_price ?? item.price ?? item.selling_price, 0);
       const stored = safeNum(item.total_price ?? item.amount ?? item.line_total, NaN);
       return [{
-        productLabel: labels.get(normalizeDonutVariantName(name)) || name,
+        productLabel: oldSeasonalLabel ? name : labels.get(normalizeDonutVariantName(name)) || name,
         qty, price, amount: Number.isFinite(stored) ? stored : qty * price,
         unsoldQty: getInvoiceItemUnsoldQuantity(invoice, item)
       }];
@@ -44278,7 +44279,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  </div>
 
  <div style={{ background:'#fff9e6', border:'1px solid #f5c518', borderRadius:'10px', padding:'10px 12px', marginBottom:'12px', fontSize:'12px' }}>
- <b>Seasonal boxes</b>: 6-piece box = 3 Shells + 3 Rings (₱160); 12-piece box = 5 Shells + 7 Rings (₱315). Recipe batch yield is in boxes. Complete the exact Halloween ingredients and packaging costs before relying on margin estimates. Production logs use the component Shells/Rings once; box quantities are used for ordering, packing and selling.
+ <b>Seasonal boxes</b>: 6-piece box = 3 Shells + 3 Rings (₱160); 12-piece box = 5 Shells + 7 Rings (₱315). Recipe batch yield is in boxes. Complete the exact Christmas ingredients and packaging costs before relying on margin estimates. Production logs use the component Shells/Rings once; box quantities are used for ordering, packing and selling.
  </div>
  {/* Sub-navigation */}
  <div className="romas-module-tabs" style={{ display:'grid', gridTemplateColumns:isMobile?'repeat(2,1fr)':'repeat(6,1fr)', gap:'8px', marginBottom:'20px' }}>
@@ -46327,7 +46328,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
    '<div style="display:flex;justify-content:space-between;border-bottom:4px solid #d91c1c;padding-bottom:11px;margin-bottom:14px"><div><div style="font-size:34px;font-weight:900;color:#d91c1c">Roma\'s Donuts</div><div style="font-size:14px;margin-top:6px;font-weight:700">Delivery Date: '+esc(dateText)+'</div></div><div style="font-size:26px;font-weight:900;color:#d91c1c">PRODUCTION ORDER</div></div>'+
    '<div style="border:3px solid #178b3d;border-radius:12px;padding:13px;text-align:center;background:#f0faf2;margin-bottom:11px"><div style="font-size:58px;line-height:1;font-weight:900;color:#178b3d">'+esc(totalDryPremixKg)+' KG</div></div>'+
    '<div style="border:2px solid #e22;border-radius:9px;padding:6px;text-align:center;margin-bottom:11px"><div style="font-size:12px;font-weight:700">TOTAL PIECES (INVOICES '+fmt(invoicePieces)+' + ONLINE '+fmt(onlinePieces)+')</div><div style="font-size:38px;line-height:1;font-weight:900;color:#d91c1c">'+fmt(totalPieces)+' pcs</div></div>'+
-   (seasonalPackingText ? '<div style="font-size:17px;font-weight:700;padding:8px;background:#fff9e6;margin-bottom:8px">HALLOWEEN PACKING: '+esc(seasonalPackingText)+' (included in variety totals)</div>' : '')+
+   (seasonalPackingText ? '<div style="font-size:17px;font-weight:700;padding:8px;background:#fff9e6;margin-bottom:8px">CHRISTMAS PACKING: '+esc(seasonalPackingText)+' (included in variety totals)</div>' : '')+
    '<div style="font-size:13px;text-align:center;margin-bottom:5px">Screen capacities vary by product. Grouped screen cells show combined varieties.</div>'+
    '<table style="width:86%;margin:0 auto;border-collapse:collapse;table-layout:fixed;font-size:22px"><thead><tr><th style="text-align:left;background:#d91c1c;color:white;padding:10px 14px;width:52%">VARIANT</th><th style="text-align:right;background:#d91c1c;color:white;padding:10px 14px;width:22%">PIECES</th><th style="text-align:right;background:#d91c1c;color:white;padding:10px 14px;width:26%">SCREENS</th></tr></thead><tbody>'+rowHtml+'</tbody><tfoot><tr><td style="border-top:3px solid #d91c1c;padding:8px 9px;font-weight:900">TOTAL</td><td style="border-top:3px solid #d91c1c;padding:8px 9px;text-align:right;font-weight:900;color:#d91c1c">'+fmt(totalPieces)+'</td><td style="border-top:3px solid #d91c1c"></td></tr></tfoot></table>'+
    '<div style="margin-top:28px;padding-top:18px;border-top:2px solid #888;display:flex;justify-content:space-between;font-size:12px;font-weight:700"><span>Prepared by: __________________</span><span>Checked by: __________________</span></div></div>'
@@ -46400,9 +46401,9 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  </div>
  )}
  {seasonalPacking.length > 0 && <div style={{ background:'#fff9e6', border:'1px solid #f5c518', borderRadius:'9px', padding:'12px', marginBottom:'10px' }}>
- <strong style={{ color:'#ca1b1b', fontSize:'13px' }}>HALLOWEEN PACKING</strong>
+ <strong style={{ color:'#ca1b1b', fontSize:'13px' }}>CHRISTMAS PACKING</strong>
  {seasonalPacking.map(row => <p key={row.code} style={{ fontSize:'12px', margin:'6px 0' }}>{row.boxes.toLocaleString('en-PH')} × {row.pieces}-piece box: <b>{row.shellPieces} Shells + {row.ringPieces} Rings</b> ({row.totalPieces} donuts)</p>)}
- <p style={{ fontSize:'11px', margin:'5px 0 0', color:'#555' }}>These Halloween pieces are already included in the Shells and Rings totals below. Decorate and pack separately; do not add them again.</p>
+ <p style={{ fontSize:'11px', margin:'5px 0 0', color:'#555' }}>These Christmas pieces are already included in the Shells and Rings totals below. Decorate and pack separately; do not add them again.</p>
  </div>}
  {sagsTransfersLoadError && <p role="alert" style={{ color:'#b91c1c', fontWeight:'bold', fontSize:'12px' }}>{sagsTransfersLoadError} <button type="button" onClick={loadSagsTransfers}>Retry</button></p>}
  {forecastInvoices.length === 0 && (!onlineSummary || onlineSummary.orderCount === 0)? (
@@ -47065,7 +47066,7 @@ onClick={async ()=>{
 <div style={{ display:'grid', gridTemplateColumns:'3fr .75fr 1fr 1fr auto', gap:'6px', marginBottom:'4px' }}>
 {['Variant','Qty','Retail',`${safeNum(invoiceDiscountPct,0)}% Price`,''].map((h,i)=><span key={i} style={{ fontSize:'10px', fontWeight:'bold', color:'#888', textAlign:i>0?'right':'left' }}>{h}</span>)}
 </div>
-<p style={{ fontSize:'11px', color:'#7a4d00', margin:'5px 0' }}>Spooky Donuts: enter whole BOXES. Prices are per box; production expands each box automatically.</p>
+<p style={{ fontSize:'11px', color:'#7a4d00', margin:'5px 0' }}>Christmas Donuts: enter whole BOXES. Prices are per box; production expands each box automatically.</p>
 {invoiceItems.map((item,i)=>{
  const variant = donutVariants.find(v=>v.id===item.variant_id)
  const retailPrice = safeNum(variant?.selling_price ?? item.retail_price, 0)
@@ -51984,7 +51985,7 @@ const credit = inv?.reseller_id ? getResellerCreditBlockInfo(inv.reseller_id) : 
  <div style={{ display:'grid', gridTemplateColumns:'2fr 1fr 1fr', gap:'6px', marginBottom:'6px', padding:'7px 10px', background:'#ca1b1b', borderRadius:'9px' }}>
  {['Variant','Price','Qty'].map(h=><span key={h} style={{ color:'white', fontSize:'10px', fontWeight:'bold' }}>{h}</span>)}
  </div>
- <p style={{ fontSize:'11px', color:'#7a4d00' }}>Spooky Donuts quantities are BOXES: 6 pcs = 3 Shells + 3 Rings; 12 pcs = 5 Shells + 7 Rings. Your usual reseller pricing applies.</p>
+ <p style={{ fontSize:'11px', color:'#7a4d00' }}>Christmas Donuts quantities are BOXES: 6 pcs = 3 Shells + 3 Rings; 12 pcs = 5 Shells + 7 Rings. Your usual reseller pricing applies.</p>
  {resellerOrderItems.map((item,i)=>(
  <div key={item.variant_id} style={{ display:'grid', gridTemplateColumns:'2fr 1fr 1fr', gap:'6px', marginBottom:'6px', alignItems:'center', padding:'7px 10px', background:i%2===0?'white':'#fafafa', borderRadius:'9px', border:'1px solid #f0f0f0' }}>
  <span style={{ fontSize:'12px', fontWeight:'bold' }}>{item.variant_name}</span>
