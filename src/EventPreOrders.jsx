@@ -1,0 +1,215 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {EVENT_OCCASIONS, EVENT_TIERS, eventMenuReference, eventPrice, eventTierMatches, lookupEventRecipe} from '../supabase/functions/public-ordering/event-preorder-policy.mjs'
+import catalog from '../supabase/functions/public-ordering/event-package-catalog.json'
+import { callStaffOrdering } from './customerOrders/staffApi.mjs'
+import './evPreorders.css'
+
+const closedStatuses = new Set(['closed'])
+const php = value => value == null ? 'Quote required' : new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP'}).format(value/100)
+function cents(value) {
+ const text = String(value).trim()
+ const n = Math.round(Number(text)*100)
+ return /^\d+(?:\.\d{1,2})?$/.test(text) && Number.isSafeInteger(n) && n>=0 && n<=100000000 ? n : null
+}
+const dateTime = value => value ? new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : ''
+const tierLabel = id => { const t=EVENT_TIERS.find(x=>x.id===id); return t?`Package ${t.number} · ${t.min}–${t.max} guests`:id }
+const labels = {requested:'Awaiting review / quote',quoted:'Quote ready',closed:'Closed'}
+
+function QuoteTotals({price, base, design, extras, delivery, final=false}) {
+ return <dl className="evpo-totals">
+  <dt>Base package</dt><dd>{php(price?.base??base)}</dd>
+  <dt>Design surcharge ({design==='customized'?'8%':'0%'})</dt><dd>{php(price?.surcharge??null)}</dd>
+  <dt>Add-ons</dt><dd>{php(price?.addons??extras)}</dd>
+  <dt>Delivery</dt><dd>{php(price?.delivery??delivery)}</dd>
+  <dt className="evpo-sum">{final?'Reviewed quote':'Draft total'}</dt><dd className="evpo-sum">{php(price?.total??null)}</dd>
+ </dl>
+}
+function RecipeLines({items}) {
+ if(!items?.length)return <p className="evpo-muted">Recipe not set. Agree on the assortment before issuing a quote.</p>
+ return <ul className="evpo-recipe">{items.map(({name,qty,unitCents})=>
+  <li key={name}><span>{name}</span><strong>{qty}</strong>{unitCents!=null&&<small>{php(unitCents)} menu reference</small>}</li>)}</ul>
+}
+function Planner() {
+ const [occasion,setOccasion]=useState(EVENT_OCCASIONS[0]),[tier,setTier]=useState('P1')
+ const [headcount,setHeadcount]=useState('40'),[design,setDesign]=useState('regular')
+ const [amount,setAmount]=useState(''),[extras,setExtras]=useState('0'),[shipping,setShipping]=useState('0')
+ const [changes,setChanges]=useState({}),[edit,setEdit]=useState(false),[theme,setTheme]=useState('')
+ const themeOptions = catalog.themes.filter(t=>t.occasion===occasion)
+ const original = catalog.occasions.find(x=>x.name===occasion)?.packages.find(x=>x.id===tier)?.items||[]
+ const approved = lookupEventRecipe(occasion,tier).length>0
+ const variants = catalog.variants
+ const lines=Object.values(Object.fromEntries([...variants.map(v=>({...v,qty:0})),...original].filter(v=>v?.name&&Number.isInteger(v.unitCents)).map(v=>[v.name,v])))
+ const planned = lines.map(v=>({...v,qty:changes[v.name]===undefined?v.qty:Number(changes[v.name])})).filter(v=>v.qty>0)
+ const validMix=Object.values(changes).every(x=>Number.isInteger(Number(x))&&Number(x)>=0&&Number(x)<=500)
+ const reference=validMix?eventMenuReference(planned):null,base=amount.trim()===''?reference:cents(amount)
+ const quote=eventPrice(base,design,cents(extras),cents(shipping))
+ const nextTier=EVENT_TIERS.find(t=>eventTierMatches(t.id,Number(headcount)))
+ const reset=()=>{setChanges({});setAmount('');setEdit(false)}
+ return <div className="evpo-layout">
+  <div className="evpo-card">
+   <h3>Package planner</h3><p className="evpo-muted">These quantities change only your estimate. Nothing is saved, sent, or booked here.</p>
+   <div className="evpo-fields">
+    <label>Occasion<select value={occasion} onChange={e=>{setOccasion(e.target.value);setTheme('');reset()}}>{EVENT_OCCASIONS.map(v=><option key={v}>{v}</option>)}</select></label>
+    <label>Fixed package<select value={tier} onChange={e=>{setTier(e.target.value);reset()}}>{EVENT_TIERS.map(t=><option key={t.id} value={t.id}>{tierLabel(t.id)}</option>)}</select></label>
+    <label>Guest count<input type="number" min="20" max="120" value={headcount} onChange={e=>setHeadcount(e.target.value)}/></label>
+    <label>Design<select value={design} onChange={e=>setDesign(e.target.value)}><option value="regular">Regular Design</option><option value="customized">Customized Design (+8%)</option></select></label>
+   {themeOptions.length>1&&<label>Visual theme<select value={theme||themeOptions[0].id} onChange={e=>setTheme(e.target.value)}>{themeOptions.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>}
+   </div>
+   <p className={nextTier?.id===tier?'evpo-muted':'evpo-warn'}>{nextTier?.id===tier?'Guest count fits this package. The mix stays fixed.':nextTier?`${tierLabel(nextTier.id)} fits this headcount. The mix stays fixed until you switch packages.`:'Guest count is outside the 20–120 package range. Quote separately.'}</p>
+   <p className="evpo-tag">{approved?'Confirmed mix · price still needs review':original.length?'Recommended mix · not approved':'No default recipe yet'}</p>
+   <RecipeLines items={planned}/>
+   <button type="button" className="evpo-secondary" onClick={()=>setEdit(x=>!x)}>{edit?'Hide local quantity edits':'Try quantity changes for this estimate'}</button>
+   {edit&&<div className="evpo-fields evpo-edit">
+    {lines.map(({name,qty})=><label key={name}>{name}<input type="number" min="0" max="500" step="1" value={changes[name]??qty} onChange={e=>setChanges({...changes,[name]:e.target.value})}/></label>)}
+    {!validMix&&<p className="evpo-warn">Use a whole quantity from 0 to 500 for each item.</p>}
+   </div>}
+  </div>
+  <div className="evpo-card">
+   <h3>Draft quote</h3>
+   <div className="evpo-fields">
+    <label>Base package (₱)<input type="number" min="0" step=".01" value={amount} placeholder={reference==null?'Enter a base price':(reference/100).toFixed(2)} onChange={e=>setAmount(e.target.value)}/></label>
+    <label>Add-ons (₱)<input type="number" min="0" step=".01" value={extras} onChange={e=>setExtras(e.target.value)}/></label>
+    <label>Delivery (₱)<input type="number" min="0" step=".01" value={shipping} onChange={e=>setShipping(e.target.value)}/></label>
+   </div>
+   <QuoteTotals price={quote} base={base} design={design} extras={cents(extras)} delivery={cents(shipping)}/>
+   <p className="evpo-muted">Menu amounts are references, not approved selling prices. The 8% surcharge applies to the base package only.</p>
+   {design==='customized'&&<p className="evpo-muted">Agree on colors, theme, and labels. Quote complex work separately before accepting the event.</p>}
+  </div>
+ </div>
+}
+
+export default function EventPreOrders({client,serviceUrl,publishableKey, enabled, onAlertsChange}) {
+ const [view,setView]=useState(enabled?'inbox':'planner')
+ const [orders,setOrders]=useState([]),[origins,setOrigins]=useState([]),[detail,setDetail]=useState(null)
+ const [selectedId,setSelectedId]=useState(null),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false)
+ const [error,setError]=useState(''),[notice,setNotice]=useState('')
+ const [staffNote,setStaffNote]=useState(''),[chat,setChat]=useState('')
+ const [origin,setOrigin]=useState(''),[roadKm,setRoadKm]=useState(''),[routeInputsDirty,setRouteInputsDirty]=useState(false)
+ const [base,setBase]=useState(''),[addOns,setAddOns]=useState('0'),[quoteNote,setQuoteNote]=useState(''),[confirmed,setConfirmed]=useState(false)
+ const selected=useRef(null),loadGeneration=useRef(0),listGeneration=useRef(0),actionBusy=useRef(false)
+ const call=useCallback((action,data={})=>callStaffOrdering(client,serviceUrl,publishableKey,action,data),[client,serviceUrl,publishableKey])
+ const list=useCallback(async()=>{
+  const token=++listGeneration.current
+  const r=await call('event-staff-list')
+  if(token===listGeneration.current){setOrders(r.orders||[]);setOrigins(r.origins||[])}
+ },[call])
+ const load=useCallback(async id=>{
+  const token=++loadGeneration.current
+  const r=await call('event-staff-get',{orderId:id})
+  if(token===loadGeneration.current&&selected.current===id)setDetail(r)
+ },[call])
+ useEffect(()=>{
+  if(!enabled||view!=='inbox')return undefined
+  let active=true,inFlight=false
+  const refresh=async()=>{
+   if(inFlight||document.hidden)return
+   inFlight=true
+   try{await list()}catch(e){if(active)setError(e.message)}
+   finally{inFlight=false}
+  }
+  void refresh()
+  const timer=window.setInterval(()=>void refresh(),60_000)
+  const onVisibility=()=>{if(!document.hidden)void refresh()}
+  document.addEventListener('visibilitychange',onVisibility)
+  return ()=>{active=false;++listGeneration.current;window.clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility)}
+ },[enabled,view,list])
+
+ async function choose(id) {
+  selected.current=id;setSelectedId(id);setDetail(null);setLoading(true);setError('');setNotice('')
+  setStaffNote('');setChat('');setOrigin('');setRoadKm('');setRouteInputsDirty(false);setBase('');setAddOns('0');setQuoteNote('');setConfirmed(false)
+  const token=++loadGeneration.current
+  try{
+   const r=await call('event-staff-get',{orderId:id})
+   if(token!==loadGeneration.current||selected.current!==id)return
+   setDetail(r);setStaffNote(r.order.staff_note||'');setOrigin(r.order.dispatch_location||'')
+   if(r.order.road_km!=null)setRoadKm(String(r.order.road_km))
+  }catch(e){if(selected.current===id&&token===loadGeneration.current)setError(e.message)}
+  finally{if(selected.current===id&&token===loadGeneration.current)setLoading(false)}
+ }
+ async function run(action,payload,done,onSuccess) {
+  const id=selected.current
+  if(actionBusy.current||!id)return
+  setError('');setNotice('');actionBusy.current=true;setBusy(true)
+  try {
+   const result=await call(action,{orderId:id,...payload})
+   if(selected.current===id){onSuccess?.(result);setNotice(done);await load(id)}
+   await list()
+   void onAlertsChange?.()
+  } catch(e){setError(e.message)}
+  finally{actionBusy.current=false;setBusy(false)}
+ }
+ const order=detail?.order
+ const draftBase=cents(base)
+ const quoteDelivery = routeInputsDirty ? null : order?.delivery_fee_cents
+ const draft=order&&eventPrice(draftBase,order.design,cents(addOns),quoteDelivery)
+ const reviewed=order?.status==='quoted'?{
+  base:order.quote_base_cents,surcharge:order.quote_design_cents,addons:order.quote_addon_cents,delivery:order.delivery_fee_cents,total:order.quote_total_cents,
+ }:null
+ const routeSaved = r=>{setRoadKm(String(r.roadKm));setRouteInputsDirty(false);setConfirmed(false)}
+ const refresh=async()=>{setError('');try{await list();if(selected.current)await load(selected.current);void onAlertsChange?.()}catch(e){setError(e.message)}}
+ const quoteAllowed=Boolean(draft&&confirmed&&!busy)
+ const noPin=order?.latitude==null||order?.longitude==null
+ return <section className="evpo" aria-label="Events Pre-Orders">
+  <header className="evpo-head"><h2>Events Pre-Orders</h2><p>Review event requests and issue quotes. A quote does not collect payment or confirm a booking.</p></header>
+  <nav className="evpo-views" aria-label="Event pre-order views">
+   {enabled&&<button type="button" aria-pressed={view==='inbox'} onClick={()=>setView('inbox')}>Request inbox</button>}
+   <button type="button" aria-pressed={view==='planner'} onClick={()=>setView('planner')}>Package planner</button>
+  </nav>
+  {!enabled&&<p className="evpo-warn" role="status">Customer intake is disabled. The package planner is available for internal review only.</p>}
+  {view==='planner'?<Planner/>:<>
+   {error&&<p className="evpo-error" role="alert">{error}</p>}{notice&&<p className="evpo-notice" role="status">{notice}</p>}
+   <div className="evpo-layout">
+    <aside className="evpo-card evpo-inbox">
+     <div className="evpo-between"><h3>Recent requests</h3><button type="button" className="evpo-secondary" onClick={()=>void refresh()} disabled={busy}>Refresh</button></div>
+     {orders.length?orders.map(o=><button type="button" key={o.id} className="evpo-request" aria-pressed={o.id===selectedId} onClick={()=>void choose(o.id)} disabled={busy}>
+      <strong>{o.customer_name}</strong><span>{o.occasion} · {o.event_date}</span><small>{o.guest_count} guests · {labels[o.status]||o.status}</small>
+      {!o.reviewed_at&&o.status==='requested'&&<span className="evpo-tag">New request</span>}
+     </button>):<p className="evpo-muted">No requests loaded.</p>}
+    </aside>
+    <div className="evpo-detail">
+     {loading?<p role="status" className="evpo-card">Loading request…</p>:!order?<p className="evpo-card">Select a request to see its quote and chat.</p>:<>
+      <section className="evpo-card"><div className="evpo-between"><h3>{order.customer_name} · {order.occasion}</h3><button type="button" className="evpo-secondary" disabled={busy} onClick={()=>void run('event-staff-review',{},'Request marked as reviewed.')}>Mark reviewed</button></div>
+       <p>{order.customer_phone} · {order.event_date}{order.event_time?` at ${String(order.event_time).slice(0,5)}`:''} PHT · {order.guest_count} guests</p>
+       <p>{tierLabel(order.package_id)} · {order.design==='customized'?'Customized Design':'Regular Design'} · {labels[order.status]||order.status}</p>
+       <p><strong>Fulfillment:</strong> {order.fulfillment==='delivery'?`Delivery · ${order.venue}, ${order.municipality}`:'Pickup'}</p>
+       {order.fulfillment==='delivery'&&!noPin&&<p><a href={`https://www.openstreetmap.org/?mlat=${Number(order.latitude)}&mlon=${Number(order.longitude)}#map=16/${Number(order.latitude)}/${Number(order.longitude)}`} target="_blank" rel="noreferrer">Check customer’s venue pin</a></p>}
+       <p><strong>Customer note:</strong> {order.customer_note||'None'}</p>
+       <p><strong>Requested add-ons:</strong> {order.add_ons?.length?order.add_ons.join(', '):'None'}</p>
+       <RecipeLines items={order.recipe_snapshot}/>
+       {order.reference_cents!=null&&<p className="evpo-muted">Stored menu reference: {php(order.reference_cents)}. Verify the actual selling price.</p>}
+      </section>
+      {order.fulfillment==='delivery'&&<section className="evpo-card"><h3>Delivery quote</h3>
+       <p>{order.delivery_fee_cents==null?'Quote required':`${php(order.delivery_fee_cents)} · ${order.road_km} road km from ${order.dispatch_location}`}</p>
+       {order.status==='requested'&&<>
+        <div className="evpo-fields"><label>Dispatch branch<select value={origin} onChange={e=>{setOrigin(e.target.value);setRouteInputsDirty(true);setConfirmed(false)}}><option value="">Select branch</option>{origins.map(b=><option key={b.name}>{b.name}</option>)}</select></label>
+        <label>Verified road distance (km)<input type="number" min="0" max="100" step=".001" value={roadKm} onChange={e=>{setRoadKm(e.target.value);setRouteInputsDirty(true);setConfirmed(false)}}/></label></div>
+        <p className="evpo-muted">₱80 for the first 3 road km, then ₱10 per started km. {noPin?'No customer pin is set. Ask for the pin or confirm driving distance before saving.':'Use the customer’s verified pin for automatic routing.'}</p>
+        <div className="evpo-actions"><button type="button" disabled={busy||!origin||noPin} onClick={()=>void run('event-staff-route',{originLocation:origin},'Automatic delivery fee saved.',routeSaved)}>Calculate driving fee</button>
+         <button type="button" className="evpo-secondary" disabled={busy||!origin||!/^\d+(?:\.\d{1,3})?$/.test(roadKm)||Number(roadKm)>100} onClick={()=>void run('event-staff-route',{originLocation:origin,roadKm:Number(roadKm)},'Delivery fee saved using verified distance.',routeSaved)}>Save verified road distance</button></div>
+       </>}
+      </section>}
+      <section className="evpo-card"><h3>{reviewed?'Reviewed quote':'Prepare customer quote'}</h3>
+       {reviewed?<><QuoteTotals price={reviewed} design={order.design} final/><p>{order.quote_details}</p><small>Quoted {dateTime(order.quoted_at)}. Availability and payment are handled separately.</small></>:order.status==='requested'&&<form onSubmit={e=>{e.preventDefault();if(quoteAllowed)void run('event-staff-quote',{baseCents:draftBase,addOnCents:cents(addOns),deliveryFeeCents:order.delivery_fee_cents,details:quoteNote,confirmed},'Quote saved. The customer can view it through their private request link.',()=>setConfirmed(false))}}>
+        <div className="evpo-fields"><label>Confirmed base price (₱)<input type="number" min=".01" step=".01" required value={base} onChange={e=>{setBase(e.target.value);setConfirmed(false)}}/></label>
+        <label>Agreed add-ons (₱)<input type="number" min="0" step=".01" required value={addOns} onChange={e=>{setAddOns(e.target.value);setConfirmed(false)}}/></label></div>
+        <QuoteTotals price={draft} base={draftBase} design={order.design} extras={cents(addOns)} delivery={quoteDelivery}/>
+        {routeInputsDirty&&<p className="evpo-warn">Save or recalculate the changed delivery details before issuing a quote.</p>}
+        <label>Customer-facing quote details<textarea rows="3" maxLength={700} value={quoteNote} onChange={e=>{setQuoteNote(e.target.value);setConfirmed(false)}} required={Boolean(order.design==='customized'||order.add_ons?.length||!order.recipe_snapshot?.length)}/></label>
+        <label className="evpo-confirm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I confirmed the date, capacity, design, included items, and charges.</label>
+        <button type="submit" disabled={!quoteAllowed}>Save reviewed quote</button>
+       </form>}
+      </section>
+      <section className="evpo-card"><h3>Staff-only note</h3><p className="evpo-muted">Internal note, not shown to the customer.</p>
+       <form onSubmit={e=>{e.preventDefault();void run('event-staff-note',{note:staffNote},'Staff note saved.')}}><label>Internal note<textarea rows="3" maxLength={700} value={staffNote} onChange={e=>setStaffNote(e.target.value)}/></label><button type="submit" disabled={busy}>Save staff note</button></form>
+      </section>
+      <section className="evpo-card"><div className="evpo-between"><h3>Private order chat</h3><button type="button" className="evpo-secondary" disabled={busy} onClick={()=>void run('event-staff-chat-read',{},'Chat marked as read.')}>Mark chat read</button></div>
+       <div className="evpo-messages" aria-live="polite">{detail.messages?.length?detail.messages.map(m=><p key={m.id}><strong>{m.sender==='staff'?'Roma’s Donuts':'Customer'}</strong> <small>{dateTime(m.created_at)}</small><br/>{m.body}</p>):<p>No messages yet.</p>}</div>
+       {!closedStatuses.has(order.status)&&<form onSubmit={e=>{e.preventDefault();if(chat.trim())void run('event-staff-message',{message:chat.trim()},'Reply sent.',()=>setChat(''))}}>
+        <label>Reply to customer<textarea rows="2" maxLength={500} required value={chat} onChange={e=>setChat(e.target.value)}/></label><button type="submit" disabled={busy||!chat.trim()}>Send reply</button></form>}
+      </section>
+     </>}
+    </div>
+   </div>
+  </>}
+ </section>
+}

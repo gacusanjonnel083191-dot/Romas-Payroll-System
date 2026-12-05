@@ -1,0 +1,1505 @@
+{
+  "variants": [
+    {
+      "name": "Choco Balls",
+      "unitCents": 600,
+      "unit": "pc"
+    },
+    {
+      "name": "Matcha Pops",
+      "unitCents": 600,
+      "unit": "pc"
+    },
+    {
+      "name": "Taro Pops",
+      "unitCents": 600,
+      "unit": "pc"
+    },
+    {
+      "name": "Strawberry Pops",
+      "unitCents": 600,
+      "unit": "pc"
+    },
+    {
+      "name": "Bavarian Pops",
+      "unitCents": 600,
+      "unit": "pc"
+    },
+    {
+      "name": "Bavarian Bites",
+      "unitCents": 600,
+      "unit": "pc"
+    },
+    {
+      "name": "Choco Lollisticks",
+      "unitCents": 700,
+      "unit": "pc"
+    },
+    {
+      "name": "M-Puff",
+      "unitCents": 1200,
+      "unit": "pc"
+    },
+    {
+      "name": "Glazed Circlets",
+      "unitCents": 1300,
+      "unit": "pc"
+    },
+    {
+      "name": "Rings",
+      "unitCents": 2500,
+      "unit": "pc"
+    },
+    {
+      "name": "Shells",
+      "unitCents": 2600,
+      "unit": "pc"
+    },
+    {
+      "name": "Bavarian Midnight",
+      "unitCents": 2800,
+      "unit": "pc"
+    },
+    {
+      "name": "Almond Glitz",
+      "unitCents": 3500,
+      "unit": "pc"
+    },
+    {
+      "name": "Fanfans",
+      "unitCents": 3300,
+      "unit": "pc"
+    },
+    {
+      "name": "Lotus Cloud",
+      "unitCents": 3500,
+      "unit": "pc"
+    },
+    {
+      "name": "Oreo Dream",
+      "unitCents": 3300,
+      "unit": "pc"
+    },
+    {
+      "name": "Matcha Supreme",
+      "unitCents": 3000,
+      "unit": "pc"
+    },
+    {
+      "name": "Biscoreo",
+      "unitCents": 2800,
+      "unit": "pc"
+    },
+    {
+      "name": "Giant Donut",
+      "unitCents": 21900,
+      "unit": "pc"
+    },
+    {
+      "name": "Spooky Donuts - 6-piece box",
+      "unitCents": 16000,
+      "unit": "box"
+    },
+    {
+      "name": "Spooky Donuts - 12-piece box",
+      "unitCents": 31500,
+      "unit": "box"
+    }
+  ],
+  "themes": [
+    {
+      "id": "wedding",
+      "label": "Wedding",
+      "occasion": "Wedding"
+    },
+    {
+      "id": "boy-baptism",
+      "label": "Boy’s Baptism",
+      "occasion": "Baptism"
+    },
+    {
+      "id": "girl-baptism",
+      "label": "Girl’s Baptism",
+      "occasion": "Baptism"
+    },
+    {
+      "id": "gender-reveal",
+      "label": "Gender Reveal",
+      "occasion": "Gender Reveal"
+    },
+    {
+      "id": "girls-birthday",
+      "label": "Girl’s Kids’ Birthday",
+      "occasion": "Kids’ Birthday"
+    },
+    {
+      "id": "boys-birthday",
+      "label": "Boy’s Kids’ Birthday",
+      "occasion": "Kids’ Birthday"
+    },
+    {
+      "id": "adult-party",
+      "label": "Adult Party",
+      "occasion": "Adult Party"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "P1",
+      "number": 1,
+      "min": 20,
+      "max": 40
+    },
+    {
+      "id": "P2",
+      "number": 2,
+      "min": 41,
+      "max": 60
+    },
+    {
+      "id": "P3",
+      "number": 3,
+      "min": 61,
+      "max": 80
+    },
+    {
+      "id": "P4",
+      "number": 4,
+      "min": 81,
+      "max": 100
+    },
+    {
+      "id": "P5",
+      "number": 5,
+      "min": 101,
+      "max": 120
+    }
+  ],
+  "occasions": [
+    {
+      "name": "Kids’ Birthday",
+      "packages": [
+        {
+          "id": "P1",
+          "approvedRecipe": true,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 10,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 10,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 10,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 10,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 10,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 20,
+              "unitCents": 700
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 40,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 12,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 6,
+              "unitCents": 2600
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P2",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 15,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 15,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 15,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 15,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 15,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 30,
+              "unitCents": 700
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 60,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 18,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 9,
+              "unitCents": 2600
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P3",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 40,
+              "unitCents": 700
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 80,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 24,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 12,
+              "unitCents": 2600
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P4",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 25,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 25,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 25,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 25,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 25,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 50,
+              "unitCents": 700
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 100,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 30,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 15,
+              "unitCents": 2600
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P5",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 30,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 30,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 30,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 30,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 30,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 60,
+              "unitCents": 700
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 120,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 36,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 18,
+              "unitCents": 2600
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Baptism",
+      "packages": [
+        {
+          "id": "P1",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 12,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 12,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 12,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 20,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 12,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 8,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 6,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 6,
+              "unitCents": 3500
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P2",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 18,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 18,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 18,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 30,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 18,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 12,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 9,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 9,
+              "unitCents": 3500
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P3",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 40,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 24,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 16,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 12,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 12,
+              "unitCents": 3500
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P4",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 30,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 30,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 30,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 50,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 30,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 20,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 15,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 15,
+              "unitCents": 3500
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P5",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 36,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 36,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 36,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 60,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 36,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 24,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 18,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 18,
+              "unitCents": 3500
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Gender Reveal",
+      "packages": [
+        {
+          "id": "P1",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 8,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 16,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 16,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 8,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 8,
+              "unitCents": 700
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 24,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 12,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 8,
+              "unitCents": 2600
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P2",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 12,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 12,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 12,
+              "unitCents": 700
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 36,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 18,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 12,
+              "unitCents": 2600
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P3",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 16,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 32,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 32,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 16,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 16,
+              "unitCents": 700
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 48,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 24,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 16,
+              "unitCents": 2600
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P4",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 40,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 40,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 20,
+              "unitCents": 700
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 60,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 30,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 20,
+              "unitCents": 2600
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P5",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 48,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 48,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 24,
+              "unitCents": 700
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 72,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 36,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 24,
+              "unitCents": 2600
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Wedding",
+      "packages": [
+        {
+          "id": "P1",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Bavarian Pops",
+              "qty": 8,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 12,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 8,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 20,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 16,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 8,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 8,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 8,
+              "unitCents": 3300
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P2",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Bavarian Pops",
+              "qty": 12,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 18,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 12,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 30,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 24,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 12,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 12,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 12,
+              "unitCents": 3300
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P3",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Bavarian Pops",
+              "qty": 16,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 16,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 40,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 32,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 16,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 16,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 16,
+              "unitCents": 3300
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P4",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Bavarian Pops",
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 30,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 20,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 50,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 40,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 20,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 20,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 20,
+              "unitCents": 3300
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P5",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Bavarian Pops",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 36,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 24,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 60,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 48,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 24,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 24,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 24,
+              "unitCents": 3300
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Adult Party",
+      "packages": [
+        {
+          "id": "P1",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Bavarian Bites",
+              "qty": 8,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 12,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 24,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 16,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 8,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 8,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 8,
+              "unitCents": 3300
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P2",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Bavarian Bites",
+              "qty": 12,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 18,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 36,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 24,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 12,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 12,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 12,
+              "unitCents": 3300
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P3",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Bavarian Bites",
+              "qty": 16,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 24,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 48,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 32,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 16,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 16,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 16,
+              "unitCents": 3300
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P4",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Bavarian Bites",
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 30,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 60,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 40,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 20,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 20,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 20,
+              "unitCents": 3300
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P5",
+          "approvedRecipe": false,
+          "priceApproved": false,
+          "items": [
+            {
+              "name": "Bavarian Bites",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 36,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 72,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 48,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 24,
+              "unitCents": 3500
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 24,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 24,
+              "unitCents": 3300
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

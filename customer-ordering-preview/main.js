@@ -4,6 +4,10 @@ import {LIVE_ORDERING, liveCall, newOrderCredential, normalizeLiveOrder} from '.
 import {customerPaymentReceiptHtml, customerRefundReceiptHtml} from './customer-receipt.mjs';
 import {customerRetailInvoiceHtml} from './customer-invoice.mjs';
 import {customerOrderAmounts, customerStatusLabel} from './customer-order-display.mjs';
+import {eventLinkCredential, mountEventPreorders} from './event-preorder-ui.mjs';
+const EVENT_PREORDERS_UI=import.meta.env.VITE_EVENT_PREORDERS_ENABLED==='true';
+let eventConfig=null, eventCleanup=null;
+let eventCredential=EVENT_PREORDERS_UI?eventLinkCredential(location.hash):null;
 
 const KEY = 'romas-public-ordering-preview-v1';
 const DELIVERY_RATE_VERSION = 2;
@@ -70,7 +74,7 @@ const formatDate = value => value ? new Intl.DateTimeFormat('en-PH',{timeZone:PH
 const formatTime = value => value ? new Intl.DateTimeFormat('en-PH',{hour:'numeric',minute:'2-digit',hour12:true,timeZone:PH_TZ}).format(new Date(`2026-01-01T${value}:00+08:00`)) : '';
 function save(){ if(!LIVE_ORDERING)localStorage.setItem(KEY,JSON.stringify(db)); }
 function notify(message){ document.querySelector('.toast')?.remove(); const el=document.createElement('div');el.className='toast';el.textContent=message;document.body.appendChild(el);clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.remove(),3500); }
-function nav(to){ page=to; error=''; window.scrollTo({top:0,behavior:'smooth'}); render(); if(LIVE_ORDERING&&to==='orders')void refreshLiveOrders(); if(LIVE_ORDERING&&to==='checkout')void refreshLiveConfig(); }
+function nav(to){ if(to!=='events'&&eventCredential){eventCredential=null;history.replaceState(null,'',location.pathname+location.search);} page=to; error=''; window.scrollTo({top:0,behavior:'smooth'}); render(); if(LIVE_ORDERING&&to==='orders')void refreshLiveOrders(); if(LIVE_ORDERING&&to==='checkout')void refreshLiveConfig(); }
 function cartCount(){ return Object.values(cart).reduce((a,b)=>a+b,0); }
 function subtotal(){ return cartSubtotal(PRODUCTS,cart); }
 function currentBranch(){ return db.settings.branches[draft.branch]; }
@@ -80,7 +84,7 @@ function suggestedBranch(pin){
 function quoteTotal(){ return subtotal()+(draft.type==='delivery' ? draft.quote?.fee || 0 : 0); }
 function itemRows(items){ return items.map(item=>`<div class="summary-line"><span>${esc(item.name)} × ${item.quantity} ${esc(item.unitLabel||'')}</span><strong>${money(item.quantity*item.unitPrice)}</strong></div>`).join(''); }
 
-function renderHeader(){return `<header class="topbar"><div class="top-inner"><div class="brand"><img src="./assets/logo.png" alt="Roma's Donuts logo"><span>Roma's Donuts</span></div><nav class="nav" aria-label="Ordering navigation"><button data-nav="shop" class="${page==='shop'||page==='checkout'?'active':''}">Order online</button><button data-nav="orders" class="${page==='orders'?'active':''}">My orders</button>${LIVE_ORDERING?'<a href="/customer-ordering-preview/Romas-Ordering.apk" download="Romas-Ordering.apk" class="install-app-button">Download Android app</a>':`<button data-nav="staff" class="staff ${page==='staff'?'active':''}">Staff dashboard</button>`}</nav></div></header><div class="demo-ribbon">${LIVE_ORDERING?(liveDeliveryAvailable?'PICKUP & DELIVERY REQUESTS · Staff confirms every order':'PICKUP ORDERING · Orders are saved by Roma’s Donuts'):'INTERACTIVE PREVIEW · Menu prices from your uploaded sheets · Orders stay in this browser'}</div>`;}
+function renderHeader(){return `<header class="topbar"><div class="top-inner"><div class="brand"><img src="./assets/logo.png" alt="Roma's Donuts logo"><span>Roma's Donuts</span></div><nav class="nav" aria-label="Ordering navigation"><button data-nav="shop" class="${page==='shop'||page==='checkout'?'active':''}">Order online</button><button data-nav="orders" class="${page==='orders'?'active':''}">My orders</button>${LIVE_ORDERING?'<a href="/customer-ordering-preview/Romas-Ordering.apk" download="Romas-Ordering.apk" class="install-app-button">Download Android app</a>':`<button data-nav="staff" class="staff ${page==='staff'?'active':''}">Staff dashboard</button>`}${eventConfig?.enabled?'<button data-nav="events">Event Pre-Orders</button>':''}</nav></div></header><div class="demo-ribbon">${LIVE_ORDERING?(liveDeliveryAvailable?'PICKUP & DELIVERY REQUESTS · Staff confirms every order':'PICKUP ORDERING · Orders are saved by Roma’s Donuts'):'INTERACTIVE PREVIEW · Menu prices from your uploaded sheets · Orders stay in this browser'}</div>`;}
 function productArt(p){
   return `<div class="product-art clean-product-art"><img class="clean-product-photo" src="${esc(p.cleanImage)}" alt="${esc(p.name)}" loading="lazy" width="512" height="512"></div>`;
 }
@@ -191,12 +195,15 @@ async function mountTurnstile(){
   }catch{if(container.isConnected)container.textContent='Security check could not load. Please refresh and try again.';}
 }
 function render(){
+  eventCleanup?.(); eventCleanup=null;
   if(map){map.remove();map=null;marker=null;}
   if(turnstileWidgetId!==null&&window.turnstile){try{window.turnstile.remove(turnstileWidgetId)}catch{/* The old widget may already have been removed. */}}
   turnstileWidgetId=null;turnstileToken='';
-  app.innerHTML=renderHeader()+(page==='shop'?renderShop():page==='checkout'?renderCheckout():page==='orders'?renderOrders():renderStaff())+`<footer class="footer"><strong>Roma's Donuts</strong> · ${LIVE_ORDERING?'Orders are submitted for staff confirmation':'Customer ordering concept · Local interactive preview, not a live ordering service'}</footer>`;
+  app.innerHTML=renderHeader()+(page==='shop'?renderShop():page==='checkout'?renderCheckout():page==='orders'?renderOrders():page==='events'?'<main class="shell" data-event-preorder-root></main>':renderStaff())+`<footer class="footer"><strong>Roma's Donuts</strong> · ${LIVE_ORDERING?'Orders are submitted for staff confirmation':'Customer ordering concept · Local interactive preview, not a live ordering service'}</footer>`;
   if(page==='checkout'&&draft.type==='delivery')setTimeout(initMap,0);
   if(page==='checkout'&&turnstileSiteKey)void mountTurnstile();
+  if(page==='events'&&eventConfig?.enabled)eventCleanup=mountEventPreorders(app.querySelector('[data-event-preorder-root]'),{config:eventConfig,call:liveCall,newCredential:newOrderCredential,loadTurnstile,initialCredential:eventCredential});
+
 }
 
 function initMap(){const container=document.getElementById('location-map');if(!container||!window.L)return;const {L}=window;const center=draft.pin||{lat:DEMO_CENTERS[draft.town][0],lng:DEMO_CENTERS[draft.town][1]};container.innerHTML='';map=L.map(container).setView([center.lat,center.lng],draft.pin?14:12);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);if(draft.pin){marker=L.marker([draft.pin.lat,draft.pin.lng],{draggable:true}).addTo(map);marker.on('dragend',()=>setPin(marker.getLatLng()));}map.on('click',event=>setPin(event.latlng));setTimeout(()=>map?.invalidateSize(),150);}
@@ -346,3 +353,5 @@ app.addEventListener('submit',event=>{event.preventDefault();const form=event.ta
 window.addEventListener('storage',event=>{if(event.key===KEY){db=load();if(draft.type==='delivery'&&draft.pin){draft.quote=null;draft.branch=suggestedBranch(draft.pin);if(draft.branch)calculateQuote(false);}render();}});
 render();
 if(LIVE_ORDERING)void refreshLiveConfig();
+
+if(LIVE_ORDERING&&EVENT_PREORDERS_UI)void liveCall('event-config').then(result=>{if(!result.enabled)return;eventConfig=result;if(eventCredential)nav('events');else if(page==='shop')render()}).catch(()=>{});

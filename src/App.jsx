@@ -28,6 +28,7 @@ import StaffOrderQueue from './customerOrders/StaffOrderQueue.jsx'
 import RetailInvoicesForDeliveryDay from './customerOrders/RetailInvoicesForDeliveryDay.jsx'
 import {callStaffOrdering} from './customerOrders/staffApi.mjs'
 import {countActiveCustomerOrders} from './customerOrders/orderNotifications.mjs'
+import EventPreOrders from './EventPreOrders.jsx'
 import './customerOrders/embedded.css'
 import { Component, Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { jsPDF } from 'jspdf'
@@ -59,6 +60,7 @@ import {
 const supabaseUrl = import.meta.env.VITE_MAIN_APP_SUPABASE_URL || 'https://hebbunlnzklavkkugtzs.supabase.co'
 const supabaseKey = import.meta.env.VITE_MAIN_APP_SUPABASE_ANON_KEY || `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhlYmJ1bmxuemtsYXZra3VndHpzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkwMTU5MDgsImV4cCI6MjA5NDU5MTkwOH0.mdgYJBoRvHQcf-Tn-1AbTN-rnB5pPxOCSTxGlUrgJpg`
 const ONLINE_FORECAST_ENABLED = import.meta.env.VITE_PUBLIC_ORDERING_ENABLED === 'true'
+const EVENT_PREORDERS_ENABLED = import.meta.env.VITE_EVENT_PREORDERS_ENABLED === 'true'
 const supabase = createClient(supabaseUrl, supabaseKey)
 const EMPLOYEE_SELECT_FIELDS = 'id,employee_code,full_name,position,shift_start,shift_end,daily_rate,is_active,created_at,is_admin,has_sss,has_pagibig,has_philhealth,hire_date,sick_leave_balance,vacation_leave_balance,profile_photo_url,pay_type,hourly_rate,grace_period_minutes,date_of_birth,gender,civil_status,home_address,contact_number,emergency_contact_name,emergency_contact_number,employment_type,department,sil_balance,work_location,location_lat,location_lng,location_radius,admin_role,extra_roles,payroll_cost_type,regular_holiday_pay_eligible,special_holiday_pay_eligible,payroll_basis,monthly_salary,semi_monthly_salary,annual_working_days,overtime_pay_eligible,undertime_deduction_applicable,attendance_required_for_pay,absence_deduction_applicable,night_differential_pay_eligible,bank_name,bank_account_number,bank_account_name,strict_camera_timein,sss_no,pagibig_no,philhealth_no,tin_no'
 
@@ -7304,6 +7306,21 @@ export default function App() {
  const [adminAuthUser, setAdminAuthUser] = useState(null)
  const [adminAuthProfile, setAdminAuthProfile] = useState(null)
  const [customerOrderCount, setCustomerOrderCount] = useState(0)
+ const [eventPreOrderAlerts, setEventPreOrderAlerts] = useState({newCount:0,unreadCount:0})
+ const eventPreOrderAlertGeneration = useRef(0)
+ const canManageEventPreOrders = Boolean(adminAuthUser?.id && adminAuthProfile?.is_active &&
+   String(adminAuthProfile.auth_user_id) === String(adminAuthUser.id) &&
+   normalizeAdminRole(adminRole) === 'owner' && getAdminAuthRoles(adminAuthProfile).includes('owner'))
+ const refreshEventPreOrderAlerts = useCallback(async () => {
+  if (!EVENT_PREORDERS_ENABLED || !adminMode || !canManageEventPreOrders) return
+  const generation = ++eventPreOrderAlertGeneration.current
+  try {
+   const badge = await callStaffOrdering(supabase,supabaseUrl,supabaseKey,'event-staff-badge')
+   if (generation === eventPreOrderAlertGeneration.current) {
+    setEventPreOrderAlerts({newCount:Math.max(0,Number(badge.newCount)||0),unreadCount:Math.max(0,Number(badge.unreadCount)||0)})
+   }
+  } catch { /* The inbox can report errors. Preserve the last verified alert count. */ }
+ }, [adminMode,canManageEventPreOrders,adminAuthUser?.id])
  const updateCustomerOrderCount = useCallback(orders => setCustomerOrderCount(countActiveCustomerOrders(orders)), [])
  const [returnsMonitorData, setReturnsMonitorData] = useState(null)
  const [returnsMonitorLoading, setReturnsMonitorLoading] = useState(false)
@@ -8549,6 +8566,24 @@ export default function App() {
    window.removeEventListener('focus', onFocus)
   }
  }, [adminMode, adminAuthUser?.id, updateCustomerOrderCount])
+
+ useEffect(() => {
+  if (!EVENT_PREORDERS_ENABLED || !adminMode || !canManageEventPreOrders) {
+   ++eventPreOrderAlertGeneration.current
+   setEventPreOrderAlerts({newCount:0,unreadCount:0})
+   return undefined
+  }
+  const onVisibility = () => { if (!document.hidden) void refreshEventPreOrderAlerts() }
+  onVisibility()
+  const timer = window.setInterval(onVisibility,60_000)
+  document.addEventListener('visibilitychange',onVisibility)
+  return () => {
+   ++eventPreOrderAlertGeneration.current
+   window.clearInterval(timer)
+   document.removeEventListener('visibilitychange',onVisibility)
+  }
+ }, [adminMode,canManageEventPreOrders,refreshEventPreOrderAlerts])
+
 
  useEffect(() => {
   if (!adminMode || !['sales','tomorrowForecast'].includes(activeTab) || salesView !== 'deliveries') return
@@ -20673,6 +20708,7 @@ async function openEmployeeTimeAdjustmentFilingPanel(requestType) {
 function canAccess(tab) {
 const role = normalizeAdminRole(adminRole)
 if (tab === 'customerOrders') return ONLINE_FORECAST_ENABLED && !!role
+if (tab === 'eventPreOrders') return canManageEventPreOrders
 if (tab === 'returnsMonitor' && canViewSherylReturns) return true
  if (tab === 'research') return !!(adminAuthUser?.id && adminAuthProfile?.is_active &&
  adminAuthProfile.auth_user_id === adminAuthUser.id && ['owner','supervisor','asst_supervisor'].includes(role) &&
@@ -35768,6 +35804,8 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
  { key:'costing', icon:'\uD83C\uDF69', label:'Costing',
  tabs:[{key:'costing',label:'Costing'}],
  roles:['owner','manager'] },
+ { key:'eventPreOrders', icon:'🎉', label:'Events Pre-Orders',
+ tabs:[{key:'eventPreOrders',label:'Events Pre-Orders'}], roles:['owner'] },
  { key:'sales', icon:'\uD83D\uDCC8', label:'Sales & Expenses',
  tabs:[{key:'sales',label:'Sales & Expenses'}],
  roles:['owner','manager','hr'] },
@@ -35791,7 +35829,7 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
  tabs:[{key:'franchise',label:'Franchise'}],
  roles:['owner'] },
  ]
- const visibleSections = SECTIONS.filter(s => (s.key !== 'research' || canAccess('research')) && (s.key !== 'customerOrders' || ONLINE_FORECAST_ENABLED) && (s.key !== 'supervisorAi' || canAccess('supervisorAi')) && (s.roles.includes(adminRole||'owner') || (s.key === 'sales' && (invoiceDeletionAccess.can_request || invoiceDeletionAccess.can_review)) || (s.key === 'returnsMonitor' && canViewSherylReturns)))
+ const visibleSections = SECTIONS.filter(s => (s.key !== 'research' || canAccess('research')) && (s.key !== 'customerOrders' || ONLINE_FORECAST_ENABLED) && (s.key !== 'eventPreOrders' || canManageEventPreOrders) && (s.key !== 'supervisorAi' || canAccess('supervisorAi')) && (s.roles.includes(adminRole||'owner') || (s.key === 'sales' && (invoiceDeletionAccess.can_request || invoiceDeletionAccess.can_review)) || (s.key === 'returnsMonitor' && canViewSherylReturns)))
  const currentSection = visibleSections.find(s => s.tabs.some(t => t.key === activeTab)) || visibleSections[0]
  const visibleSubTabs = currentSection.tabs.filter(t => t.key === 'documents' || canAccess(t.key))
  const adminDataDenseTabs = new Set(['posMonitor','tomorrowForecast','attendance','payroll','payrollHistory','remittance','dtr','bankDisbursement','inventory','sales','analytics','payablesMain'])
@@ -38183,16 +38221,24 @@ setActiveTab('sales')
  const isActive = currentSection.key === section.key
                   const shouldBlinkThisPayablesButton = section.key==='payablesMain' && shouldBlinkPayablesMainButton
  const shouldBlinkThisCustomerOrderButton = section.key==='customerOrders' && customerOrderCount>0
+ const isEventPreOrders = section.key==='eventPreOrders'
+ const shouldPulseEventPreOrders = isEventPreOrders && eventPreOrderAlerts.newCount>0
  const shouldBlinkSidebarButton = shouldBlinkThisPayablesButton || shouldBlinkThisCustomerOrderButton
+ const highlighted = shouldBlinkSidebarButton || shouldPulseEventPreOrders
+ const navAnnouncement = isEventPreOrders
+  ? `Events Pre-Orders, ${eventPreOrderAlerts.newCount} new requests and ${eventPreOrderAlerts.unreadCount} unread chat messages`
+  : shouldBlinkThisCustomerOrderButton ? `Customer Orders, ${customerOrderCount} active orders` : section.label
  const pendingLeaveCount = leaveRequests.filter(r=>r.status==='pending').length
 const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
 (section.key==='payroll' && (cashAdvanceRequests.filter(r=>r.status==='pending').length>0||payslipDisputes.filter(d=>d.status==='pending').length>0)) ||
 (section.key==='sales' && ((pendingExpenses>0 && adminRole==='owner') || pendingInvoiceDeletionRequests.length>0)) || (section.key==='payablesMain' && ownerDeadlineSummary.warningCount>0)
  return (
- <button key={section.key} aria-label={shouldBlinkThisCustomerOrderButton?`Customer Orders, ${customerOrderCount} active orders`:section.label} onClick={()=>{ handleTabClick(section.tabs.find(t=>canAccess(t.key))?.key||section.tabs[0].key) }} style={{ padding:'10px 12px', borderRadius:'8px', border:'none', cursor:'pointer', textAlign:'left', width:'100%', background:shouldBlinkSidebarButton?'#fdd412':isActive?'#ca1b1b':'transparent', color:shouldBlinkSidebarButton?'#1a1a2e':isActive?'white':'rgba(255,255,255,0.65)', animation:shouldBlinkSidebarButton?'payablesSidebarBlink 0.8s ease-in-out infinite':'none', boxShadow:shouldBlinkSidebarButton?'0 0 16px rgba(253,212,18,0.9)':'none', display:'flex', alignItems:'center', gap:'10px', transition:'all 0.15s', position:'relative' }}>
+ <button key={section.key} aria-label={navAnnouncement} className={shouldPulseEventPreOrders?'evpo-sidebar-pulse':undefined} onClick={()=>{ handleTabClick(section.tabs.find(t=>canAccess(t.key))?.key||section.tabs[0].key) }} style={{ padding:'10px 12px', borderRadius:'8px', border:'none', cursor:'pointer', textAlign:'left', width:'100%', background:highlighted?'#fdd412':isActive?'#ca1b1b':'transparent', color:highlighted?'#1a1a2e':isActive?'white':'rgba(255,255,255,0.65)', animation:shouldBlinkSidebarButton?'payablesSidebarBlink 0.8s ease-in-out infinite':undefined, boxShadow:shouldBlinkSidebarButton?'0 0 16px rgba(253,212,18,0.9)':'none', display:'flex', alignItems:'center', gap:'10px', transition:'all 0.15s', position:'relative' }}>
  <span style={{ fontSize:'16px', flexShrink:0 }}>{section.icon}</span>
  <span style={{ fontSize:'12px', fontWeight:isActive?'bold':'500', flex:1 }}>{section.label}</span>
  {shouldBlinkThisCustomerOrderButton && <span style={{ background:'#fff', color:'#9b1117', borderRadius:'10px', padding:'2px 6px', minWidth:'18px', textAlign:'center', fontSize:'10px', fontWeight:'900' }}>{customerOrderCount>=100?'99+':customerOrderCount}</span>}
+ {isEventPreOrders && eventPreOrderAlerts.newCount>0 && <span style={{ background:'#fff', color:'#9b1117', borderRadius:'10px', padding:'2px 5px', fontSize:'10px',fontWeight:'bold' }}>{Math.min(eventPreOrderAlerts.newCount,99)}{eventPreOrderAlerts.newCount>99?'+':''} New</span>}
+ {isEventPreOrders && eventPreOrderAlerts.unreadCount>0 && <span style={{ background:'#fff', color:'#4c2949', borderRadius:'10px', padding:'2px 5px', fontSize:'10px',fontWeight:'bold' }}>{Math.min(eventPreOrderAlerts.unreadCount,99)}{eventPreOrderAlerts.unreadCount>99?'+':''} Chat</span>}
  {hasBadge && <span style={{ background:'#fdd412', color:'#1a1a2e', borderRadius:'10px', padding:'1px 6px', fontSize:'9px', fontWeight:'bold' }}>!</span>}
  </button>
  )
@@ -38246,6 +38292,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
 
  {/* POS MONITOR */}
  {activeTab==='posMonitor' && <PosMonitorPanel adminRole={adminRole} isOwnerRole={isOwnerRole} currentAdminLabel={currentAdminLabel} logAudit={logAudit} />}
+ {activeTab==='eventPreOrders' && canManageEventPreOrders && <EventPreOrders client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} enabled={EVENT_PREORDERS_ENABLED} onAlertsChange={refreshEventPreOrderAlerts} />}
  {activeTab==='customerOrders' && ONLINE_FORECAST_ENABLED && <div className="customer-order-module"><StaffOrderQueue client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} onOrdersChange={updateCustomerOrderCount} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={()=>{loadDailySalesOnlinePayments();loadDailySales()}} embedded /></div>}
  {activeTab==='cartLoans' && isOwnerRole && <RollingCartLoans supabase={supabase} today={today} />}
 

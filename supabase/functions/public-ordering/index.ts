@@ -4,6 +4,7 @@ import {readLimitedBody} from './request-body.mjs'
 import {consumeRateLimit, normalizePhoneForLimit} from './rate-limit.mjs'
 import {verifyTurnstileToken} from './turnstile.mjs'
 import {canPerformStaffAction} from './staff-access.mjs'
+import {handleEventPreorders} from './event-preorders.mjs'
 import {addressSuggestions, reverseAddress, roadRoute, validDeliveryPoint} from './delivery-routing.mjs'
 import {
   cleanText, DELIVERY_COVERAGE, isOrderDateAllowed, isSundayPreorderTooLate, pricedItems, PICKUP_HOURS, validatePickupSchedule, validateSchedule, validAccessToken,
@@ -137,6 +138,12 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
   const origin = request.headers.get('origin')
   const reply = (status: number, payload: Body) => response(origin, status, payload)
   const action = cleanText(body.action, 40)
+
+  if (action.startsWith('event-')) return handleEventPreorders({
+    admin, request, body:{...body,action}, reply, rateSecret, staffIdentity, sha256,
+    enabled:Deno.env.get('EVENT_PREORDERS_ENABLED') === 'true',
+    siteKey:TURNSTILE_SITE_KEY, secretKey:TURNSTILE_SECRET_KEY, apiKey:Deno.env.get('OPENROUTESERVICE_API_KEY') || '',
+  })
 
   if (action === 'config') {
     if (Boolean(TURNSTILE_SITE_KEY) !== Boolean(TURNSTILE_SECRET_KEY))

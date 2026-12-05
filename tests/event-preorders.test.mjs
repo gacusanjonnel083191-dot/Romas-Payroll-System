@@ -1,0 +1,122 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {PGlite} from '@electric-sql/pglite'
+import {EVENT_OCCASIONS,EVENT_TIERS,EVENT_THEMES,EVENT_VARIANTS,eventTierMatches,lookupEventDraftRecipe,lookupEventRecipe,eventMenuReference,eventPrice,eventCredentialsAreValid} from '../supabase/functions/public-ordering/event-preorder-policy.mjs'
+import {handleEventPreorders} from '../supabase/functions/public-ordering/event-preorders.mjs'
+import {deliveryFeeForDistance,roadRoute} from '../supabase/functions/public-ordering/delivery-routing.mjs'
+import {eventLinkCredential} from '../customer-ordering-preview/event-preorder-ui.mjs'
+
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
+const ID='b7f1b38f-6d21-4d43-95b3-032eb7d632fe'
+const TOKEN='a'.repeat(64)
+
+test('full internal catalog: seven themes, five fixed families, five nonoverlapping tiers',()=>{
+ assert.equal(EVENT_THEMES.length,7);assert.equal(EVENT_OCCASIONS.length,5);assert.equal(EVENT_VARIANTS.length,21)
+ assert.deepEqual(EVENT_TIERS.map(t=>[t.min,t.max]),[[20,40],[41,60],[61,80],[81,100],[101,120]])
+ for(const o of EVENT_OCCASIONS)for(const t of EVENT_TIERS){
+  const recipe=lookupEventDraftRecipe(o,t.id)
+  assert.ok(recipe.length>1&&recipe.every(x=>Number.isInteger(x.qty)&&x.qty>0))
+  assert.equal(recipe.find(x=>x.name==='Giant Donut').qty,1)
+  assert.equal(lookupEventRecipe(o,t.id).length>0,o==='Kids’ Birthday'&&t.id==='P1')
+ }
+ assert.ok(EVENT_THEMES.every(t=>EVENT_OCCASIONS.includes(t.occasion)))
+ assert.ok(eventTierMatches('P1',40));assert.ok(!eventTierMatches('P1',41));assert.ok(eventTierMatches('P2',41))
+})
+test('Kids P1 recipe stays fixed, quantities and both draft rates reconcile',()=>{
+ const recipe=lookupEventRecipe('Kids’ Birthday','P1')
+ assert.deepEqual(recipe.map(x=>x.qty),[10,10,10,10,10,20,40,12,6,1])
+ assert.equal(recipe.reduce((s,r)=>s+r.qty,0),129)
+ assert.equal(eventMenuReference(recipe),163500)
+ assert.equal(eventMenuReference(lookupEventDraftRecipe('Kids’ Birthday','P2')),234300)
+ assert.equal(eventPrice(163500,'regular',0,0).total,163500)
+ assert.equal(eventPrice(163500,'customized',0,0).total,176580)
+ assert.deepEqual(eventPrice(163500,'customized',5000,11000),{base:163500,surcharge:13080,addons:5000,delivery:11000,total:192580})
+ assert.equal(eventPrice(163500,'customized',0,null),null)
+ assert.equal(eventPrice(0,'regular',0,0),null)
+})
+test('delivery uses existing road pricing, including started kilometers',async()=>{
+ assert.deepEqual([0,3,3.001,4,5.2].map(deliveryFeeForDistance),[80,80,90,90,110])
+ const a={latitude:16.021,longitude:120.332}, b={latitude:16.056,longitude:120.365}
+ const route=await roadRoute(a,b,'stub',async()=>({ok:true,json:async()=>({routes:[{summary:{distance:5200}}]})}))
+ assert.deepEqual(route,{km:5.2,fee:110})
+ await assert.rejects(roadRoute(a,b,'stub',async()=>({ok:false})))
+})
+test('private tracking is a UUID plus a cryptographically sized token; invalid links are rejected',()=>{
+ assert.ok(eventCredentialsAreValid(ID,TOKEN))
+ assert.deepEqual(eventLinkCredential('#event='+ID+'&key='+TOKEN),{orderId:ID,accessToken:TOKEN})
+ assert.equal(eventLinkCredential('#event='+ID+'&key=x'),null)
+ assert.equal(eventLinkCredential('#order='+ID+'&key='+TOKEN),null)
+})
+const baseCtx={request:new Request('https://test.invalid',{headers:{origin:'https://roma.test'}}),reply:(status,body)=>({status,...body}),
+ rateSecret:'test-not-production',staffIdentity:async()=>null,sha256:async x=>x===TOKEN?'hash':'invalid-hash',enabled:true,siteKey:'stub',secretKey:'stub'}
+test('inactive rollout and nonowner inbox access fail closed without reading DB',async()=>{
+ const admin=new Proxy({},{get(){throw Error('DB should not have been accessed')}})
+ const off=await handleEventPreorders({...baseCtx,admin,enabled:false,body:{action:'event-submit'}})
+ assert.equal(off.status,503)
+ const notStaff=await handleEventPreorders({...baseCtx,admin,body:{action:'event-staff-list'},staffIdentity:async()=>({isOwner:false})})
+ assert.equal(notStaff.status,403)
+ const config=await handleEventPreorders({...baseCtx,admin,body:{action:'event-config'}})
+ assert.equal(config.enabled,true)
+ assert.equal(config.previewRecipe.packageId,'P1')
+ assert.equal(config.previewRecipe.items.length,10)
+})
+test('request tokens protect notes and chat; public selection omits staff notes and contact fields',async()=>{
+ const touched=[]
+ const admin={rpc:async()=>({data:true,error:null}),from:(table)=>({select(fields){
+  touched.push([table,fields])
+  return {eq:()=>({maybeSingle:async()=>({data:fields==='token_hash'?{token_hash:'hash'}:{id:ID,customer_note:'Greeting'},error:null}),
+   order:()=>({limit:async()=>({data:[],error:null})})})}
+ }})}
+ const denied=await handleEventPreorders({...baseCtx,admin,body:{action:'event-track',orderId:ID,accessToken:'b'.repeat(64)}})
+ assert.equal(denied.status,404);assert.deepEqual(touched,[['event_preorders','token_hash']]);touched.length=0
+ const good=await handleEventPreorders({...baseCtx,admin,body:{action:'event-track',orderId:ID,accessToken:TOKEN}})
+ assert.equal(good.status,200)
+ assert.equal(good.order.customer_note,'Greeting')
+ assert.doesNotMatch(touched[1][1],/staff_note|customer_phone|token_hash/)
+})
+test('migration is repeatable; public roles cannot read either event table; quote integrity enforced',async()=>{
+ const db=new PGlite()
+ try{
+  await db.exec('create role anon; create role authenticated; create role service_role;')
+  const migration=read('supabase/migrations/20261206080000_event_preorders.sql')
+  await db.exec(migration);await db.exec(migration)
+  const q=await db.query(`select has_table_privilege('anon','public.event_preorders','select') as anon_orders, has_table_privilege('authenticated','public.event_preorder_messages','select') as auth_chat, has_table_privilege('service_role','public.event_preorders','insert') as service_insert`)
+  assert.deepEqual(q.rows,[{anon_orders:false,auth_chat:false,service_insert:true}])
+  const row=await db.query(`insert into public.event_preorders(request_key,token_hash,customer_name,customer_phone,occasion,package_id,guest_count,event_date,design,fulfillment) values($1,$2,'Sample','09123456789','Kids’ Birthday','P1',40,'2027-01-01','customized','delivery') returning id`,[ID,TOKEN])
+  await assert.rejects(db.query("update public.event_preorders set status='quoted' where id=$1",[row.rows[0].id]))
+  await db.query("update public.event_preorders set status='quoted',quoted_at=now(),quote_base_cents=163500,quote_design_cents=13080,quote_addon_cents=0,delivery_fee_cents=11000,quote_total_cents=187580 where id=$1",[row.rows[0].id])
+ }finally{await db.close()}
+})
+
+test('owner must confirm a price and the verified delivery snapshot before saving a quote',async()=>{
+ const current={id:ID,design:'customized',status:'requested',recipe_snapshot:lookupEventRecipe('Kids’ Birthday','P1'),
+  add_ons:[],delivery_fee_cents:null,reviewed_at:null}
+ let update=null
+ const admin={from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:current})})}),update:values=>{
+  update=values
+  const chain={eq:()=>chain,select:()=>chain,maybeSingle:async()=>({data:{id:ID}})}
+  return chain
+ }})}
+ const ctx={...baseCtx,admin,staffIdentity:async()=>({id:ID,isOwner:true}),
+  body:{action:'event-staff-quote',orderId:ID,confirmed:true,baseCents:163500,addOnCents:0,details:'Confirmed custom theme',deliveryFeeCents:11000}}
+ assert.equal((await handleEventPreorders(ctx)).status,409)
+ current.delivery_fee_cents=11000
+ assert.equal((await handleEventPreorders({...ctx,body:{...ctx.body,deliveryFeeCents:9500}})).status,409)
+ assert.equal((await handleEventPreorders({...ctx,body:{...ctx.body,confirmed:false}})).status,422)
+ assert.equal(update,null)
+ assert.equal((await handleEventPreorders(ctx)).status,200)
+ assert.equal(update.quote_total_cents,187580)
+ assert.equal(update.quote_design_cents,13080)
+ assert.equal(update.status,'quoted')
+ assert.equal(Object.hasOwn(update,'payment_status'),false)
+})
+
+test('feature stays separate from the regular checkout and uses only an owner-only main navigation slot',()=>{
+ const app=read('src/App.jsx'),ui=read('src/EventPreOrders.jsx'),publicApp=read('customer-ordering-preview/main.js')
+ assert.match(app,/key:'eventPreOrders'[\s\S]{0,180}roles:\['owner'\]/)
+ assert.match(app,/activeTab==='eventPreOrders' && canManageEventPreOrders/)
+ assert.match(ui,/event-staff-chat-read/)
+ assert.match(publicApp,/LIVE_ORDERING&&EVENT_PREORDERS_UI/)
+ assert.match(publicApp,/data-nav="events"/)
+})
