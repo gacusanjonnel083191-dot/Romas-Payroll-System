@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import {EVENT_OCCASIONS, EVENT_TIERS, eventMenuReference, eventPrice, eventTierMatches, lookupEventRecipe} from '../supabase/functions/public-ordering/event-preorder-policy.mjs'
+import {EVENT_OCCASIONS, eventOccasionLabel, eventTiersForOccasion, eventMenuReference, eventPrice, eventTierMatches, lookupEventRecipe} from '../supabase/functions/public-ordering/event-preorder-policy.mjs'
 import catalog from '../supabase/functions/public-ordering/event-package-catalog.json'
 import { callStaffOrdering } from './customerOrders/staffApi.mjs'
 import './evPreorders.css'
@@ -12,7 +12,7 @@ function cents(value) {
  return /^\d+(?:\.\d{1,2})?$/.test(text) && Number.isSafeInteger(n) && n>=0 && n<=100000000 ? n : null
 }
 const dateTime = value => value ? new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : ''
-const tierLabel = id => { const t=EVENT_TIERS.find(x=>x.id===id); return t?`Package ${t.number} · ${t.min}–${t.max} guests`:id }
+const tierLabel = (id, occasion) => { const t=eventTiersForOccasion(occasion).find(x=>x.id===id); return t?`Package ${t.number} · ${t.min}–${t.max} guests`:id }
 const labels = {requested:'Awaiting review / quote',quoted:'Quote ready',closed:'Closed'}
 
 function QuoteTotals({price, base, design, extras, delivery, final=false}) {
@@ -43,20 +43,22 @@ function Planner() {
  const validMix=Object.values(changes).every(x=>Number.isInteger(Number(x))&&Number(x)>=0&&Number(x)<=500)
  const reference=validMix?eventMenuReference(planned):null,base=amount.trim()===''?reference:cents(amount)
  const quote=eventPrice(base,design,cents(extras),cents(shipping))
- const nextTier=EVENT_TIERS.find(t=>eventTierMatches(t.id,Number(headcount)))
+ const tiers=eventTiersForOccasion(occasion)
+ const nextTier=tiers.find(t=>eventTierMatches(t.id,Number(headcount),occasion))
  const reset=()=>{setChanges({});setAmount('');setEdit(false)}
  return <div className="evpo-layout">
   <div className="evpo-card">
    <h3>Package planner</h3><p className="evpo-muted">These quantities change only your estimate. Nothing is saved, sent, or booked here.</p>
    <div className="evpo-fields">
-    <label>Occasion<select value={occasion} onChange={e=>{setOccasion(e.target.value);setTheme('');reset()}}>{EVENT_OCCASIONS.map(v=><option key={v}>{v}</option>)}</select></label>
-    <label>Fixed package<select value={tier} onChange={e=>{setTier(e.target.value);reset()}}>{EVENT_TIERS.map(t=><option key={t.id} value={t.id}>{tierLabel(t.id)}</option>)}</select></label>
-    <label>Guest count<input type="number" min="20" max="120" value={headcount} onChange={e=>setHeadcount(e.target.value)}/></label>
+    <label>Occasion<select value={occasion} onChange={e=>{setOccasion(e.target.value);setTheme('');reset()}}>{EVENT_OCCASIONS.map(v=><option key={v} value={v}>{eventOccasionLabel(v)}</option>)}</select></label>
+    <label>Fixed package<select value={tier} onChange={e=>{setTier(e.target.value);reset()}}>{tiers.map(t=><option key={t.id} value={t.id}>{tierLabel(t.id,occasion)}</option>)}</select></label>
+    <label>Guest count<input type="number" min={tiers[0].min} max={tiers.at(-1).max} value={headcount} onChange={e=>setHeadcount(e.target.value)}/></label>
     <label>Design<select value={design} onChange={e=>setDesign(e.target.value)}><option value="regular">Regular Design</option><option value="customized">Customized Design (+8%)</option></select></label>
    {themeOptions.length>1&&<label>Visual theme<select value={theme||themeOptions[0].id} onChange={e=>setTheme(e.target.value)}>{themeOptions.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>}
    </div>
-   <p className={nextTier?.id===tier?'evpo-muted':'evpo-warn'}>{nextTier?.id===tier?'Guest count fits this package. The mix stays fixed.':nextTier?`${tierLabel(nextTier.id)} fits this headcount. The mix stays fixed until you switch packages.`:'Guest count is outside the 20–120 package range. Quote separately.'}</p>
-   <p className="evpo-tag">{approved?'Confirmed mix · price still needs review':original.length?'Recommended mix · not approved':'No default recipe yet'}</p>
+   <p className={nextTier?.id===tier?'evpo-muted':'evpo-warn'}>{nextTier?.id===tier?'Guest count fits this package. The mix stays fixed.':nextTier?`${tierLabel(nextTier.id,occasion)} fits this headcount. The mix stays fixed until you switch packages.`:'No fixed package fits this guest count for the selected occasion. Quote separately.'}</p>
+   <p className="evpo-tag">{approved?'Approved package':original.length?'Recommended mix · not approved':'No default recipe yet'}</p>
+   <p className="evpo-muted">{planned.reduce((sum,item)=>sum+item.qty,0)} treats in this mix</p>
    <RecipeLines items={planned}/>
    <button type="button" className="evpo-secondary" onClick={()=>setEdit(x=>!x)}>{edit?'Hide local quantity edits':'Try quantity changes for this estimate'}</button>
    {edit&&<div className="evpo-fields evpo-edit">
@@ -72,7 +74,7 @@ function Planner() {
     <label>Delivery (₱)<input type="number" min="0" step=".01" value={shipping} onChange={e=>setShipping(e.target.value)}/></label>
    </div>
    <QuoteTotals price={quote} base={base} design={design} extras={cents(extras)} delivery={cents(shipping)}/>
-   <p className="evpo-muted">Menu amounts are references, not approved selling prices. The 8% surcharge applies to the base package only.</p>
+   <p className="evpo-muted">The approved price loads with the standard quantities. Local edits affect this estimate only. The 8% surcharge applies to the base package only.</p>
    {design==='customized'&&<p className="evpo-muted">Agree on colors, theme, and labels. Quote complex work separately before accepting the event.</p>}
   </div>
  </div>
@@ -162,15 +164,15 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
     <aside className="evpo-card evpo-inbox">
      <div className="evpo-between"><h3>Recent requests</h3><button type="button" className="evpo-secondary" onClick={()=>void refresh()} disabled={busy}>Refresh</button></div>
      {orders.length?orders.map(o=><button type="button" key={o.id} className="evpo-request" aria-pressed={o.id===selectedId} onClick={()=>void choose(o.id)} disabled={busy}>
-      <strong>{o.customer_name}</strong><span>{o.occasion} · {o.event_date}</span><small>{o.guest_count} guests · {labels[o.status]||o.status}</small>
+      <strong>{o.customer_name}</strong><span>{eventOccasionLabel(o.occasion)} · {o.event_date}</span><small>{o.guest_count} guests · {labels[o.status]||o.status}</small>
       {!o.reviewed_at&&o.status==='requested'&&<span className="evpo-tag">New request</span>}
      </button>):<p className="evpo-muted">No requests loaded.</p>}
     </aside>
     <div className="evpo-detail">
      {loading?<p role="status" className="evpo-card">Loading request…</p>:!order?<p className="evpo-card">Select a request to see its quote and chat.</p>:<>
-      <section className="evpo-card"><div className="evpo-between"><h3>{order.customer_name} · {order.occasion}</h3><button type="button" className="evpo-secondary" disabled={busy} onClick={()=>void run('event-staff-review',{},'Request marked as reviewed.')}>Mark reviewed</button></div>
+      <section className="evpo-card"><div className="evpo-between"><h3>{order.customer_name} · {eventOccasionLabel(order.occasion)}</h3><button type="button" className="evpo-secondary" disabled={busy} onClick={()=>void run('event-staff-review',{},'Request marked as reviewed.')}>Mark reviewed</button></div>
        <p>{order.customer_phone} · {order.event_date}{order.event_time?` at ${String(order.event_time).slice(0,5)}`:''} PHT · {order.guest_count} guests</p>
-       <p>{tierLabel(order.package_id)} · {order.design==='customized'?'Customized Design':'Regular Design'} · {labels[order.status]||order.status}</p>
+       <p>{tierLabel(order.package_id,order.occasion)} · {order.design==='customized'?'Customized Design':'Regular Design'} · {labels[order.status]||order.status}</p>
        <p><strong>Fulfillment:</strong> {order.fulfillment==='delivery'?`Delivery · ${order.venue}, ${order.municipality}`:'Pickup'}</p>
        {order.fulfillment==='delivery'&&!noPin&&<p><a href={`https://www.openstreetmap.org/?mlat=${Number(order.latitude)}&mlon=${Number(order.longitude)}#map=16/${Number(order.latitude)}/${Number(order.longitude)}`} target="_blank" rel="noreferrer">Check customer’s venue pin</a></p>}
        <p><strong>Customer note:</strong> {order.customer_note||'None'}</p>

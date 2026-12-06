@@ -12,6 +12,7 @@ export function eventLinkCredential(hash) {
 }
 export function mountEventPreorders(root,{config,call,newCredential,loadTurnstile,initialCredential}) {
  let alive=true, widget=null, security='', submitting=false
+ const occasionLabel=name=>config.occasionLabels?.[name]??name
  const status=()=>root.querySelector('[data-event-status]')
  const show=(text)=>{if(alive&&status())status().textContent=text}
  const warn='Your event is not booked until Roma’s confirms availability and the final quote. No payment is collected on this page.'
@@ -31,7 +32,7 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
     const r=await call('event-track',credential)
     if(!alive)return
     const o=r.order
-    data.innerHTML=`<h2>${esc(o.occasion)} · ${esc(o.event_date)}</h2>
+    data.innerHTML=`<h2>${esc(occasionLabel(o.occasion))} · ${esc(o.event_date)}</h2>
      <p>${esc(o.guest_count)} guests · ${esc(o.fulfillment)} · ${o.design==='customized'?'Customized Design':'Regular Design'}</p>
      <p><strong>${o.status==='quoted'?'Quote ready for review':o.status==='closed'?'Request closed':'Waiting for Roma’s review'}</strong></p>
      <p>Delivery: ${o.delivery_fee_cents==null?'Quote required':php(o.delivery_fee_cents)}</p>
@@ -56,7 +57,7 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
  ${valid(last)?'<p><button class="btn" type="button" data-event-last>Open private event request</button></p>':''}
  <form data-event-form class="panel" autocomplete="on">
   <div class="field-grid">
-   <div class="field"><label>Occasion <select name="occasion" required>${config.occasions.map(x=>opt(x)).join('')}</select></label></div>
+   <div class="field"><label>Occasion <select name="occasion" required>${config.occasions.map(x=>opt(x,occasionLabel(x))).join('')}</select></label></div>
    <div class="field"><label>Guest count <input name="guests" type="number" min="20" max="120" required inputmode="numeric" value="40"></label></div>
    <div class="field"><label>Package <select name="packageId" required>${config.tiers.map(t=>opt(t.id,`Package ${t.number} (${t.min}–${t.max} guests)`)).join('')}</select></label></div>
    <div class="field"><label>Design <select name="design"><option value="regular">Regular Design</option><option value="customized">Customized Design (+8%)</option></select></label></div>
@@ -79,7 +80,14 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
  const fields=form.elements
  const update=(e)=>{
   const n=Number(fields.guests.value)
-  const tier=config.tiers.find(t=>n>=t.min&&n<=t.max)
+  const tiers=config.occasionTiers?.[fields.occasion.value]??config.tiers
+  if(!e||e.target===fields.occasion){
+   const selected=fields.packageId.value
+   fields.guests.min=tiers[0].min
+   fields.packageId.innerHTML=tiers.map(t=>opt(t.id,`Package ${t.number} (${t.min}–${t.max} guests)`)).join('')
+   fields.packageId.value=selected
+  }
+  const tier=tiers.find(t=>n>=t.min&&n<=t.max)
   if(e?.target===fields.guests&&tier)fields.packageId.value=tier.id
   const requested=config.previewRecipe
   const price=root.querySelector('[data-event-price]')

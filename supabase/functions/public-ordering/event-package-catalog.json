@@ -96,12 +96,12 @@
       "unit": "pc"
     },
     {
-      "name": "Spooky Donuts - 6-piece box",
+      "name": "Christmas Donuts - 6-piece box",
       "unitCents": 16000,
       "unit": "box"
     },
     {
-      "name": "Spooky Donuts - 12-piece box",
+      "name": "Christmas Donuts - 12-piece box",
       "unitCents": 31500,
       "unit": "box"
     }
@@ -139,7 +139,7 @@
     },
     {
       "id": "adult-party",
-      "label": "Adult Party",
+      "label": "Birthday",
       "occasion": "Adult Party"
     }
   ],
@@ -182,7 +182,7 @@
         {
           "id": "P1",
           "approvedRecipe": true,
-          "priceApproved": false,
+          "priceApproved": true,
           "items": [
             {
               "name": "Choco Balls",
@@ -190,13 +190,8 @@
               "unitCents": 600
             },
             {
-              "name": "Taro Pops",
-              "qty": 10,
-              "unitCents": 600
-            },
-            {
               "name": "Strawberry Pops",
-              "qty": 10,
+              "qty": 15,
               "unitCents": 600
             },
             {
@@ -216,7 +211,7 @@
             },
             {
               "name": "Glazed Circlets",
-              "qty": 40,
+              "qty": 20,
               "unitCents": 1300
             },
             {
@@ -230,6 +225,21 @@
               "unitCents": 2600
             },
             {
+              "name": "Fanfans",
+              "qty": 2,
+              "unitCents": 3300
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 2,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 2,
+              "unitCents": 3300
+            },
+            {
               "name": "Giant Donut",
               "qty": 1,
               "unitCents": 21900
@@ -238,17 +248,22 @@
         },
         {
           "id": "P2",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Choco Balls",
-              "qty": 15,
+              "qty": 10,
+              "unitCents": 600
+            },
+            {
+              "name": "Matcha Pops",
+              "qty": 10,
               "unitCents": 600
             },
             {
               "name": "Taro Pops",
-              "qty": 15,
+              "qty": 10,
               "unitCents": 600
             },
             {
@@ -273,7 +288,7 @@
             },
             {
               "name": "Glazed Circlets",
-              "qty": 60,
+              "qty": 40,
               "unitCents": 1300
             },
             {
@@ -287,6 +302,36 @@
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 2,
+              "unitCents": 2800
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 2,
+              "unitCents": 3500
+            },
+            {
+              "name": "Fanfans",
+              "qty": 2,
+              "unitCents": 3300
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 2,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 2,
+              "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 2,
+              "unitCents": 3000
+            },
+            {
               "name": "Giant Donut",
               "qty": 1,
               "unitCents": 21900
@@ -295,17 +340,22 @@
         },
         {
           "id": "P3",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Choco Balls",
-              "qty": 20,
+              "qty": 15,
+              "unitCents": 600
+            },
+            {
+              "name": "Matcha Pops",
+              "qty": 10,
               "unitCents": 600
             },
             {
               "name": "Taro Pops",
-              "qty": 20,
+              "qty": 10,
               "unitCents": 600
             },
             {
@@ -330,7 +380,7 @@
             },
             {
               "name": "Glazed Circlets",
-              "qty": 80,
+              "qty": 60,
               "unitCents": 1300
             },
             {
@@ -344,6 +394,36 @@
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 2,
+              "unitCents": 2800
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 2,
+              "unitCents": 3500
+            },
+            {
+              "name": "Fanfans",
+              "qty": 2,
+              "unitCents": 3300
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 3,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 3,
+              "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 2,
+              "unitCents": 3000
+            },
+            {
               "name": "Giant Donut",
               "qty": 1,
               "unitCents": 21900
@@ -352,22 +432,27 @@
         },
         {
           "id": "P4",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Choco Balls",
-              "qty": 25,
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "Matcha Pops",
+              "qty": 10,
               "unitCents": 600
             },
             {
               "name": "Taro Pops",
-              "qty": 25,
+              "qty": 15,
               "unitCents": 600
             },
             {
               "name": "Strawberry Pops",
-              "qty": 25,
+              "qty": 15,
               "unitCents": 600
             },
             {
@@ -387,7 +472,7 @@
             },
             {
               "name": "Glazed Circlets",
-              "qty": 100,
+              "qty": 80,
               "unitCents": 1300
             },
             {
@@ -401,6 +486,36 @@
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 3,
+              "unitCents": 2800
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 3,
+              "unitCents": 3500
+            },
+            {
+              "name": "Fanfans",
+              "qty": 3,
+              "unitCents": 3300
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 4,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 4,
+              "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 3,
+              "unitCents": 3000
+            },
+            {
               "name": "Giant Donut",
               "qty": 1,
               "unitCents": 21900
@@ -409,22 +524,27 @@
         },
         {
           "id": "P5",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Choco Balls",
-              "qty": 30,
+              "qty": 25,
+              "unitCents": 600
+            },
+            {
+              "name": "Matcha Pops",
+              "qty": 15,
               "unitCents": 600
             },
             {
               "name": "Taro Pops",
-              "qty": 30,
+              "qty": 15,
               "unitCents": 600
             },
             {
               "name": "Strawberry Pops",
-              "qty": 30,
+              "qty": 15,
               "unitCents": 600
             },
             {
@@ -444,7 +564,7 @@
             },
             {
               "name": "Glazed Circlets",
-              "qty": 120,
+              "qty": 100,
               "unitCents": 1300
             },
             {
@@ -458,8 +578,43 @@
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 4,
+              "unitCents": 2800
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 4,
+              "unitCents": 3500
+            },
+            {
+              "name": "Fanfans",
+              "qty": 4,
+              "unitCents": 3300
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 6,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 6,
+              "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 4,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 4,
+              "unitCents": 2800
+            },
+            {
               "name": "Giant Donut",
-              "qty": 1,
+              "qty": 2,
               "unitCents": 21900
             }
           ]
@@ -471,27 +626,145 @@
       "packages": [
         {
           "id": "P1",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Choco Balls",
-              "qty": 12,
+              "qty": 10,
+              "unitCents": 600
+            },
+            {
+              "name": "Matcha Pops",
+              "qty": 10,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 10,
               "unitCents": 600
             },
             {
               "name": "Strawberry Pops",
-              "qty": 12,
+              "qty": 10,
               "unitCents": 600
             },
             {
               "name": "Bavarian Pops",
-              "qty": 12,
+              "qty": 10,
               "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 10,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 10,
+              "unitCents": 700
             },
             {
               "name": "Glazed Circlets",
               "qty": 20,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 6,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 6,
+              "unitCents": 2600
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 4,
+              "unitCents": 3500
+            },
+            {
+              "name": "Fanfans",
+              "qty": 2,
+              "unitCents": 3300
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 4,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 4,
+              "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 2,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 2,
+              "unitCents": 2800
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ],
+          "minGuests": 30
+        },
+        {
+          "id": "P2",
+          "approvedRecipe": true,
+          "priceApproved": true,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 15,
+              "unitCents": 600
+            },
+            {
+              "name": "Matcha Pops",
+              "qty": 15,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 15,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 15,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 15,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 15,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 15,
+              "unitCents": 700
+            },
+            {
+              "name": "M-Puff",
+              "qty": 6,
+              "unitCents": 1200
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 30,
               "unitCents": 1300
             },
             {
@@ -505,9 +778,19 @@
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 2,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
               "qty": 6,
               "unitCents": 3500
+            },
+            {
+              "name": "Fanfans",
+              "qty": 4,
+              "unitCents": 3300
             },
             {
               "name": "Lotus Cloud",
@@ -515,56 +798,19 @@
               "unitCents": 3500
             },
             {
-              "name": "Giant Donut",
-              "qty": 1,
-              "unitCents": 21900
-            }
-          ]
-        },
-        {
-          "id": "P2",
-          "approvedRecipe": false,
-          "priceApproved": false,
-          "items": [
-            {
-              "name": "Choco Balls",
-              "qty": 18,
-              "unitCents": 600
+              "name": "Oreo Dream",
+              "qty": 6,
+              "unitCents": 3300
             },
             {
-              "name": "Strawberry Pops",
-              "qty": 18,
-              "unitCents": 600
+              "name": "Matcha Supreme",
+              "qty": 4,
+              "unitCents": 3000
             },
             {
-              "name": "Bavarian Pops",
-              "qty": 18,
-              "unitCents": 600
-            },
-            {
-              "name": "Glazed Circlets",
-              "qty": 30,
-              "unitCents": 1300
-            },
-            {
-              "name": "Rings",
-              "qty": 18,
-              "unitCents": 2500
-            },
-            {
-              "name": "Shells",
-              "qty": 12,
-              "unitCents": 2600
-            },
-            {
-              "name": "Almond Glitz",
-              "qty": 9,
-              "unitCents": 3500
-            },
-            {
-              "name": "Lotus Cloud",
-              "qty": 9,
-              "unitCents": 3500
+              "name": "Biscoreo",
+              "qty": 4,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -575,23 +821,48 @@
         },
         {
           "id": "P3",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Choco Balls",
-              "qty": 24,
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "Matcha Pops",
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 20,
               "unitCents": 600
             },
             {
               "name": "Strawberry Pops",
-              "qty": 24,
+              "qty": 20,
               "unitCents": 600
             },
             {
               "name": "Bavarian Pops",
-              "qty": 24,
+              "qty": 20,
               "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 20,
+              "unitCents": 700
+            },
+            {
+              "name": "M-Puff",
+              "qty": 9,
+              "unitCents": 1200
             },
             {
               "name": "Glazed Circlets",
@@ -600,23 +871,48 @@
             },
             {
               "name": "Rings",
-              "qty": 24,
+              "qty": 18,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 16,
+              "qty": 12,
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 2,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
-              "qty": 12,
+              "qty": 8,
               "unitCents": 3500
             },
             {
+              "name": "Fanfans",
+              "qty": 4,
+              "unitCents": 3300
+            },
+            {
               "name": "Lotus Cloud",
-              "qty": 12,
+              "qty": 8,
               "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 8,
+              "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 4,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 4,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -627,23 +923,48 @@
         },
         {
           "id": "P4",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Choco Balls",
-              "qty": 30,
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Matcha Pops",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 24,
               "unitCents": 600
             },
             {
               "name": "Strawberry Pops",
-              "qty": 30,
+              "qty": 24,
               "unitCents": 600
             },
             {
               "name": "Bavarian Pops",
-              "qty": 30,
+              "qty": 24,
               "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 24,
+              "unitCents": 700
+            },
+            {
+              "name": "M-Puff",
+              "qty": 12,
+              "unitCents": 1200
             },
             {
               "name": "Glazed Circlets",
@@ -652,7 +973,7 @@
             },
             {
               "name": "Rings",
-              "qty": 30,
+              "qty": 20,
               "unitCents": 2500
             },
             {
@@ -661,14 +982,39 @@
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 2,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
-              "qty": 15,
+              "qty": 10,
               "unitCents": 3500
             },
             {
+              "name": "Fanfans",
+              "qty": 4,
+              "unitCents": 3300
+            },
+            {
               "name": "Lotus Cloud",
-              "qty": 15,
+              "qty": 10,
               "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 10,
+              "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 4,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 4,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -679,23 +1025,48 @@
         },
         {
           "id": "P5",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Choco Balls",
-              "qty": 36,
+              "qty": 25,
+              "unitCents": 600
+            },
+            {
+              "name": "Matcha Pops",
+              "qty": 25,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 25,
               "unitCents": 600
             },
             {
               "name": "Strawberry Pops",
-              "qty": 36,
+              "qty": 25,
               "unitCents": 600
             },
             {
               "name": "Bavarian Pops",
-              "qty": 36,
+              "qty": 25,
               "unitCents": 600
+            },
+            {
+              "name": "Bavarian Bites",
+              "qty": 25,
+              "unitCents": 600
+            },
+            {
+              "name": "Choco Lollisticks",
+              "qty": 25,
+              "unitCents": 700
+            },
+            {
+              "name": "M-Puff",
+              "qty": 15,
+              "unitCents": 1200
             },
             {
               "name": "Glazed Circlets",
@@ -704,7 +1075,7 @@
             },
             {
               "name": "Rings",
-              "qty": 36,
+              "qty": 24,
               "unitCents": 2500
             },
             {
@@ -713,14 +1084,39 @@
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 4,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
-              "qty": 18,
+              "qty": 12,
               "unitCents": 3500
             },
             {
+              "name": "Fanfans",
+              "qty": 4,
+              "unitCents": 3300
+            },
+            {
               "name": "Lotus Cloud",
-              "qty": 18,
+              "qty": 12,
               "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 12,
+              "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 6,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 6,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -736,8 +1132,8 @@
       "packages": [
         {
           "id": "P1",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Choco Balls",
@@ -745,39 +1141,84 @@
               "unitCents": 600
             },
             {
+              "name": "Matcha Pops",
+              "qty": 8,
+              "unitCents": 600
+            },
+            {
               "name": "Taro Pops",
-              "qty": 16,
+              "qty": 8,
               "unitCents": 600
             },
             {
               "name": "Strawberry Pops",
-              "qty": 16,
+              "qty": 8,
               "unitCents": 600
             },
             {
               "name": "Bavarian Pops",
-              "qty": 8,
+              "qty": 12,
               "unitCents": 600
             },
             {
-              "name": "Choco Lollisticks",
-              "qty": 8,
-              "unitCents": 700
+              "name": "Bavarian Bites",
+              "qty": 12,
+              "unitCents": 600
+            },
+            {
+              "name": "M-Puff",
+              "qty": 6,
+              "unitCents": 1200
             },
             {
               "name": "Glazed Circlets",
-              "qty": 24,
+              "qty": 20,
               "unitCents": 1300
             },
             {
               "name": "Rings",
-              "qty": 12,
+              "qty": 6,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 8,
+              "qty": 12,
               "unitCents": 2600
+            },
+            {
+              "name": "Bavarian Midnight",
+              "qty": 2,
+              "unitCents": 2800
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 2,
+              "unitCents": 3500
+            },
+            {
+              "name": "Fanfans",
+              "qty": 2,
+              "unitCents": 3300
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 2,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 2,
+              "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 2,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 2,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -788,8 +1229,8 @@
         },
         {
           "id": "P2",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Choco Balls",
@@ -797,39 +1238,84 @@
               "unitCents": 600
             },
             {
+              "name": "Matcha Pops",
+              "qty": 12,
+              "unitCents": 600
+            },
+            {
               "name": "Taro Pops",
-              "qty": 24,
+              "qty": 12,
               "unitCents": 600
             },
             {
               "name": "Strawberry Pops",
-              "qty": 24,
+              "qty": 12,
               "unitCents": 600
             },
             {
               "name": "Bavarian Pops",
-              "qty": 12,
+              "qty": 15,
               "unitCents": 600
             },
             {
-              "name": "Choco Lollisticks",
-              "qty": 12,
-              "unitCents": 700
+              "name": "Bavarian Bites",
+              "qty": 15,
+              "unitCents": 600
+            },
+            {
+              "name": "M-Puff",
+              "qty": 8,
+              "unitCents": 1200
             },
             {
               "name": "Glazed Circlets",
-              "qty": 36,
+              "qty": 30,
               "unitCents": 1300
             },
             {
               "name": "Rings",
-              "qty": 18,
+              "qty": 12,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 12,
+              "qty": 15,
               "unitCents": 2600
+            },
+            {
+              "name": "Bavarian Midnight",
+              "qty": 4,
+              "unitCents": 2800
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 4,
+              "unitCents": 3500
+            },
+            {
+              "name": "Fanfans",
+              "qty": 3,
+              "unitCents": 3300
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 4,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 4,
+              "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 3,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 3,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -840,8 +1326,8 @@
         },
         {
           "id": "P3",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Choco Balls",
@@ -864,24 +1350,59 @@
               "unitCents": 600
             },
             {
-              "name": "Choco Lollisticks",
-              "qty": 16,
-              "unitCents": 700
+              "name": "M-Puff",
+              "qty": 10,
+              "unitCents": 1200
             },
             {
               "name": "Glazed Circlets",
-              "qty": 48,
+              "qty": 40,
               "unitCents": 1300
             },
             {
               "name": "Rings",
-              "qty": 24,
+              "qty": 18,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 16,
+              "qty": 18,
               "unitCents": 2600
+            },
+            {
+              "name": "Bavarian Midnight",
+              "qty": 6,
+              "unitCents": 2800
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 6,
+              "unitCents": 3500
+            },
+            {
+              "name": "Fanfans",
+              "qty": 4,
+              "unitCents": 3300
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 6,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 6,
+              "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 4,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 4,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -892,8 +1413,8 @@
         },
         {
           "id": "P4",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Choco Balls",
@@ -916,9 +1437,96 @@
               "unitCents": 600
             },
             {
-              "name": "Choco Lollisticks",
-              "qty": 20,
-              "unitCents": 700
+              "name": "M-Puff",
+              "qty": 12,
+              "unitCents": 1200
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 50,
+              "unitCents": 1300
+            },
+            {
+              "name": "Rings",
+              "qty": 24,
+              "unitCents": 2500
+            },
+            {
+              "name": "Shells",
+              "qty": 21,
+              "unitCents": 2600
+            },
+            {
+              "name": "Bavarian Midnight",
+              "qty": 8,
+              "unitCents": 2800
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 8,
+              "unitCents": 3500
+            },
+            {
+              "name": "Fanfans",
+              "qty": 5,
+              "unitCents": 3300
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 8,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 8,
+              "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 5,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 5,
+              "unitCents": 2800
+            },
+            {
+              "name": "Giant Donut",
+              "qty": 1,
+              "unitCents": 21900
+            }
+          ]
+        },
+        {
+          "id": "P5",
+          "approvedRecipe": true,
+          "priceApproved": true,
+          "items": [
+            {
+              "name": "Choco Balls",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "Taro Pops",
+              "qty": 48,
+              "unitCents": 600
+            },
+            {
+              "name": "Strawberry Pops",
+              "qty": 48,
+              "unitCents": 600
+            },
+            {
+              "name": "Bavarian Pops",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "M-Puff",
+              "qty": 15,
+              "unitCents": 1200
             },
             {
               "name": "Glazed Circlets",
@@ -932,60 +1540,43 @@
             },
             {
               "name": "Shells",
-              "qty": 20,
-              "unitCents": 2600
-            },
-            {
-              "name": "Giant Donut",
-              "qty": 1,
-              "unitCents": 21900
-            }
-          ]
-        },
-        {
-          "id": "P5",
-          "approvedRecipe": false,
-          "priceApproved": false,
-          "items": [
-            {
-              "name": "Choco Balls",
-              "qty": 24,
-              "unitCents": 600
-            },
-            {
-              "name": "Taro Pops",
-              "qty": 48,
-              "unitCents": 600
-            },
-            {
-              "name": "Strawberry Pops",
-              "qty": 48,
-              "unitCents": 600
-            },
-            {
-              "name": "Bavarian Pops",
-              "qty": 24,
-              "unitCents": 600
-            },
-            {
-              "name": "Choco Lollisticks",
-              "qty": 24,
-              "unitCents": 700
-            },
-            {
-              "name": "Glazed Circlets",
-              "qty": 72,
-              "unitCents": 1300
-            },
-            {
-              "name": "Rings",
-              "qty": 36,
-              "unitCents": 2500
-            },
-            {
-              "name": "Shells",
               "qty": 24,
               "unitCents": 2600
+            },
+            {
+              "name": "Bavarian Midnight",
+              "qty": 10,
+              "unitCents": 2800
+            },
+            {
+              "name": "Almond Glitz",
+              "qty": 10,
+              "unitCents": 3500
+            },
+            {
+              "name": "Fanfans",
+              "qty": 6,
+              "unitCents": 3300
+            },
+            {
+              "name": "Lotus Cloud",
+              "qty": 10,
+              "unitCents": 3500
+            },
+            {
+              "name": "Oreo Dream",
+              "qty": 10,
+              "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 6,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 6,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -1001,12 +1592,12 @@
       "packages": [
         {
           "id": "P1",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Bavarian Pops",
-              "qty": 8,
+              "qty": 12,
               "unitCents": 600
             },
             {
@@ -1015,24 +1606,34 @@
               "unitCents": 600
             },
             {
-              "name": "Glazed Circlets",
-              "qty": 8,
-              "unitCents": 1300
+              "name": "M-Puff",
+              "qty": 12,
+              "unitCents": 1200
             },
             {
               "name": "Rings",
-              "qty": 20,
+              "qty": 12,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 16,
+              "qty": 12,
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 3,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
-              "qty": 8,
+              "qty": 4,
               "unitCents": 3500
+            },
+            {
+              "name": "Fanfans",
+              "qty": 4,
+              "unitCents": 3300
             },
             {
               "name": "Lotus Cloud",
@@ -1043,6 +1644,16 @@
               "name": "Oreo Dream",
               "qty": 8,
               "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 4,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 4,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -1053,48 +1664,68 @@
         },
         {
           "id": "P2",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Bavarian Pops",
-              "qty": 12,
+              "qty": 16,
               "unitCents": 600
             },
             {
               "name": "Bavarian Bites",
-              "qty": 18,
+              "qty": 16,
               "unitCents": 600
             },
             {
-              "name": "Glazed Circlets",
-              "qty": 12,
-              "unitCents": 1300
+              "name": "M-Puff",
+              "qty": 16,
+              "unitCents": 1200
             },
             {
               "name": "Rings",
-              "qty": 30,
+              "qty": 16,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 24,
+              "qty": 16,
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 4,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
-              "qty": 12,
+              "qty": 8,
               "unitCents": 3500
             },
             {
+              "name": "Fanfans",
+              "qty": 5,
+              "unitCents": 3300
+            },
+            {
               "name": "Lotus Cloud",
-              "qty": 12,
+              "qty": 10,
               "unitCents": 3500
             },
             {
               "name": "Oreo Dream",
-              "qty": 12,
+              "qty": 10,
               "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 6,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 5,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -1105,48 +1736,68 @@
         },
         {
           "id": "P3",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Bavarian Pops",
-              "qty": 16,
+              "qty": 20,
               "unitCents": 600
             },
             {
               "name": "Bavarian Bites",
-              "qty": 24,
+              "qty": 20,
               "unitCents": 600
             },
             {
-              "name": "Glazed Circlets",
-              "qty": 16,
-              "unitCents": 1300
+              "name": "M-Puff",
+              "qty": 20,
+              "unitCents": 1200
             },
             {
               "name": "Rings",
-              "qty": 40,
+              "qty": 20,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 32,
+              "qty": 20,
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 5,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
-              "qty": 16,
+              "qty": 12,
               "unitCents": 3500
             },
             {
+              "name": "Fanfans",
+              "qty": 6,
+              "unitCents": 3300
+            },
+            {
               "name": "Lotus Cloud",
-              "qty": 16,
+              "qty": 12,
               "unitCents": 3500
             },
             {
               "name": "Oreo Dream",
-              "qty": 16,
+              "qty": 12,
               "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 8,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 6,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -1157,48 +1808,68 @@
         },
         {
           "id": "P4",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Bavarian Pops",
-              "qty": 20,
+              "qty": 24,
               "unitCents": 600
             },
             {
               "name": "Bavarian Bites",
-              "qty": 30,
+              "qty": 24,
               "unitCents": 600
             },
             {
-              "name": "Glazed Circlets",
-              "qty": 20,
-              "unitCents": 1300
+              "name": "M-Puff",
+              "qty": 24,
+              "unitCents": 1200
             },
             {
               "name": "Rings",
-              "qty": 50,
+              "qty": 24,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 40,
+              "qty": 24,
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 6,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
-              "qty": 20,
+              "qty": 16,
               "unitCents": 3500
             },
             {
+              "name": "Fanfans",
+              "qty": 7,
+              "unitCents": 3300
+            },
+            {
               "name": "Lotus Cloud",
-              "qty": 20,
+              "qty": 14,
               "unitCents": 3500
             },
             {
               "name": "Oreo Dream",
-              "qty": 20,
+              "qty": 14,
               "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 10,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 7,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -1209,48 +1880,68 @@
         },
         {
           "id": "P5",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
               "name": "Bavarian Pops",
-              "qty": 24,
+              "qty": 28,
               "unitCents": 600
             },
             {
               "name": "Bavarian Bites",
-              "qty": 36,
+              "qty": 28,
               "unitCents": 600
             },
             {
-              "name": "Glazed Circlets",
-              "qty": 24,
-              "unitCents": 1300
+              "name": "M-Puff",
+              "qty": 28,
+              "unitCents": 1200
             },
             {
               "name": "Rings",
-              "qty": 60,
+              "qty": 28,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 48,
+              "qty": 28,
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 7,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
-              "qty": 24,
+              "qty": 20,
               "unitCents": 3500
             },
             {
+              "name": "Fanfans",
+              "qty": 8,
+              "unitCents": 3300
+            },
+            {
               "name": "Lotus Cloud",
-              "qty": 24,
+              "qty": 16,
               "unitCents": 3500
             },
             {
               "name": "Oreo Dream",
-              "qty": 24,
+              "qty": 16,
               "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 12,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 8,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -1266,43 +1957,73 @@
       "packages": [
         {
           "id": "P1",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
-              "name": "Bavarian Bites",
-              "qty": 8,
+              "name": "Bavarian Pops",
+              "qty": 12,
               "unitCents": 600
             },
             {
-              "name": "Glazed Circlets",
+              "name": "Bavarian Bites",
               "qty": 12,
+              "unitCents": 600
+            },
+            {
+              "name": "M-Puff",
+              "qty": 8,
+              "unitCents": 1200
+            },
+            {
+              "name": "Glazed Circlets",
+              "qty": 10,
               "unitCents": 1300
             },
             {
               "name": "Rings",
-              "qty": 24,
+              "qty": 6,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 16,
+              "qty": 8,
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 2,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
-              "qty": 8,
+              "qty": 4,
               "unitCents": 3500
             },
             {
+              "name": "Fanfans",
+              "qty": 2,
+              "unitCents": 3300
+            },
+            {
               "name": "Lotus Cloud",
-              "qty": 8,
+              "qty": 4,
               "unitCents": 3500
             },
             {
               "name": "Oreo Dream",
-              "qty": 8,
+              "qty": 4,
               "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 2,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 2,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -1313,43 +2034,73 @@
         },
         {
           "id": "P2",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
-              "name": "Bavarian Bites",
-              "qty": 12,
+              "name": "Bavarian Pops",
+              "qty": 16,
               "unitCents": 600
             },
             {
+              "name": "Bavarian Bites",
+              "qty": 16,
+              "unitCents": 600
+            },
+            {
+              "name": "M-Puff",
+              "qty": 12,
+              "unitCents": 1200
+            },
+            {
               "name": "Glazed Circlets",
-              "qty": 18,
+              "qty": 20,
               "unitCents": 1300
             },
             {
               "name": "Rings",
-              "qty": 36,
+              "qty": 12,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 24,
+              "qty": 12,
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 3,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
-              "qty": 12,
+              "qty": 8,
               "unitCents": 3500
             },
             {
+              "name": "Fanfans",
+              "qty": 3,
+              "unitCents": 3300
+            },
+            {
               "name": "Lotus Cloud",
-              "qty": 12,
+              "qty": 8,
               "unitCents": 3500
             },
             {
               "name": "Oreo Dream",
-              "qty": 12,
+              "qty": 8,
               "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 4,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 4,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -1360,43 +2111,73 @@
         },
         {
           "id": "P3",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
-              "name": "Bavarian Bites",
-              "qty": 16,
+              "name": "Bavarian Pops",
+              "qty": 20,
               "unitCents": 600
             },
             {
+              "name": "Bavarian Bites",
+              "qty": 20,
+              "unitCents": 600
+            },
+            {
+              "name": "M-Puff",
+              "qty": 16,
+              "unitCents": 1200
+            },
+            {
               "name": "Glazed Circlets",
-              "qty": 24,
+              "qty": 30,
               "unitCents": 1300
             },
             {
               "name": "Rings",
-              "qty": 48,
+              "qty": 18,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 32,
+              "qty": 16,
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 4,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
-              "qty": 16,
+              "qty": 12,
               "unitCents": 3500
             },
             {
+              "name": "Fanfans",
+              "qty": 4,
+              "unitCents": 3300
+            },
+            {
               "name": "Lotus Cloud",
-              "qty": 16,
+              "qty": 12,
               "unitCents": 3500
             },
             {
               "name": "Oreo Dream",
-              "qty": 16,
+              "qty": 12,
               "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 6,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 6,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -1407,43 +2188,73 @@
         },
         {
           "id": "P4",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
-              "name": "Bavarian Bites",
-              "qty": 20,
+              "name": "Bavarian Pops",
+              "qty": 24,
               "unitCents": 600
             },
             {
+              "name": "Bavarian Bites",
+              "qty": 24,
+              "unitCents": 600
+            },
+            {
+              "name": "M-Puff",
+              "qty": 20,
+              "unitCents": 1200
+            },
+            {
               "name": "Glazed Circlets",
-              "qty": 30,
+              "qty": 40,
               "unitCents": 1300
             },
             {
               "name": "Rings",
-              "qty": 60,
+              "qty": 24,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 40,
+              "qty": 20,
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 5,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
-              "qty": 20,
+              "qty": 16,
               "unitCents": 3500
             },
             {
+              "name": "Fanfans",
+              "qty": 5,
+              "unitCents": 3300
+            },
+            {
               "name": "Lotus Cloud",
-              "qty": 20,
+              "qty": 16,
               "unitCents": 3500
             },
             {
               "name": "Oreo Dream",
-              "qty": 20,
+              "qty": 16,
               "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 8,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 8,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",
@@ -1454,43 +2265,73 @@
         },
         {
           "id": "P5",
-          "approvedRecipe": false,
-          "priceApproved": false,
+          "approvedRecipe": true,
+          "priceApproved": true,
           "items": [
             {
-              "name": "Bavarian Bites",
-              "qty": 24,
+              "name": "Bavarian Pops",
+              "qty": 28,
               "unitCents": 600
             },
             {
+              "name": "Bavarian Bites",
+              "qty": 28,
+              "unitCents": 600
+            },
+            {
+              "name": "M-Puff",
+              "qty": 24,
+              "unitCents": 1200
+            },
+            {
               "name": "Glazed Circlets",
-              "qty": 36,
+              "qty": 50,
               "unitCents": 1300
             },
             {
               "name": "Rings",
-              "qty": 72,
+              "qty": 30,
               "unitCents": 2500
             },
             {
               "name": "Shells",
-              "qty": 48,
+              "qty": 24,
               "unitCents": 2600
             },
             {
+              "name": "Bavarian Midnight",
+              "qty": 6,
+              "unitCents": 2800
+            },
+            {
               "name": "Almond Glitz",
-              "qty": 24,
+              "qty": 20,
               "unitCents": 3500
             },
             {
+              "name": "Fanfans",
+              "qty": 6,
+              "unitCents": 3300
+            },
+            {
               "name": "Lotus Cloud",
-              "qty": 24,
+              "qty": 20,
               "unitCents": 3500
             },
             {
               "name": "Oreo Dream",
-              "qty": 24,
+              "qty": 20,
               "unitCents": 3300
+            },
+            {
+              "name": "Matcha Supreme",
+              "qty": 10,
+              "unitCents": 3000
+            },
+            {
+              "name": "Biscoreo",
+              "qty": 10,
+              "unitCents": 2800
             },
             {
               "name": "Giant Donut",

@@ -2,7 +2,7 @@ import {consumeRateLimit, normalizePhoneForLimit} from './rate-limit.mjs'
 import {verifyTurnstileToken} from './turnstile.mjs'
 import {roadRoute, validDeliveryPoint, deliveryFeeForDistance} from './delivery-routing.mjs'
 import {cleanText, validPhone, DELIVERY_COVERAGE} from './rules.mjs'
-import {EVENT_OCCASIONS, EVENT_TIERS, EVENT_ADDONS, eventTierMatches, lookupEventRecipe, eventMenuReference, eventPrice, eventCredentialsAreValid} from './event-preorder-policy.mjs'
+import {EVENT_OCCASIONS, EVENT_TIERS, EVENT_ADDONS, eventTierMatches, eventTiersForOccasion, eventOccasionLabel, lookupEventRecipe, eventMenuReference, eventPrice, eventCredentialsAreValid} from './event-preorder-policy.mjs'
 
 const TABLE='event_preorders', CHAT='event_preorder_messages'
 const PUBLIC='id,occasion,package_id,guest_count,event_date,event_time,design,fulfillment,venue,municipality,customer_note,add_ons,recipe_snapshot,reference_cents,delivery_fee_cents,road_km,dispatch_location,quote_base_cents,quote_design_cents,quote_addon_cents,quote_total_cents,quote_details,quoted_at,status,created_at'
@@ -23,6 +23,7 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
   return r==='allowed'?null:fail(r==='limited'?429:503,r==='limited'?'Too many requests. Please wait and try again.':'Event ordering is temporarily unavailable.')
  }
  if(action==='event-config')return ok({enabled:enabled&&Boolean(siteKey&&secretKey),siteKey:enabled&&secretKey?siteKey:'',occasions:EVENT_OCCASIONS,tiers:EVENT_TIERS,coverage:DELIVERY_COVERAGE,
+   occasionTiers:Object.fromEntries(EVENT_OCCASIONS.map(o=>[o,eventTiersForOccasion(o)])),occasionLabels:Object.fromEntries(EVENT_OCCASIONS.map(o=>[o,eventOccasionLabel(o)])),
    previewRecipe:{occasion:EVENT_OCCASIONS[0],packageId:'P1',items:lookupEventRecipe(EVENT_OCCASIONS[0],'P1')}})
  if (!enabled) return fail(503,'Event pre-orders are not open yet.')
  if(action==='event-submit'){
@@ -39,7 +40,7 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
   const guests=body.guests, occasion=body.occasion, packageId=body.packageId,
   design=body.design, fulfillment=body.fulfillment, venue=cleanText(body.venue,300), town=cleanText(body.municipality,120)
   if(name.length<2||!validPhone(phone)||!/^\d{10,13}$/.test(normalizePhoneForLimit(phone))||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(day.getTime())||day.toISOString().slice(0,10)!==date||date<manilaToday()||
-   (time&&!goodTime.test(time))||!EVENT_OCCASIONS.includes(occasion)||!eventTierMatches(packageId,guests)||!['regular','customized'].includes(design)||!['pickup','delivery'].includes(fulfillment))
+   (time&&!goodTime.test(time))||!EVENT_OCCASIONS.includes(occasion)||!eventTierMatches(packageId,guests,occasion)||!['regular','customized'].includes(design)||!['pickup','delivery'].includes(fulfillment))
    return fail(422,'Check your details, event date and guest count for the selected package.')
   if(fulfillment==='delivery'&&(!venue||!DELIVERY_COVERAGE.includes(town)))return fail(422,'Enter the venue address and select a municipality in our delivery area.')
   const hasPin=body.latitude!=null||body.longitude!=null

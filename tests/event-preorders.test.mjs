@@ -11,28 +11,45 @@ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
 const ID='b7f1b38f-6d21-4d43-95b3-032eb7d632fe'
 const TOKEN='a'.repeat(64)
 
-test('full internal catalog: seven themes, five fixed families, five nonoverlapping tiers',()=>{
- assert.equal(EVENT_THEMES.length,7);assert.equal(EVENT_OCCASIONS.length,5);assert.equal(EVENT_VARIANTS.length,21)
- assert.deepEqual(EVENT_TIERS.map(t=>[t.min,t.max]),[[20,40],[41,60],[61,80],[81,100],[101,120]])
- for(const o of EVENT_OCCASIONS)for(const t of EVENT_TIERS){
-  const recipe=lookupEventDraftRecipe(o,t.id)
-  assert.ok(recipe.length>1&&recipe.every(x=>Number.isInteger(x.qty)&&x.qty>0))
-  assert.equal(recipe.find(x=>x.name==='Giant Donut').qty,1)
-  assert.equal(lookupEventRecipe(o,t.id).length>0,o==='Kids’ Birthday'&&t.id==='P1')
+test('all 25 approved packages reconcile against the verified workbook',()=>{
+ const expected={
+  'Kids’ Birthday':[[1547,110],[2471,185],[3217,246],[4059,306],[5330,378]],
+  'Baptism':[[1809,121],[2872,194],[3713,258],[4515,315],[5306,355]],
+  'Gender Reveal':[[1793,115],[2660,169],[3503,219],[4382,275],[5273,332]],
+  'Wedding':[[2251,96],[2976,129],[3701,162],[4426,195],[5151,228]],
+  'Adult Party':[[1597,77],[2666,127],[3735,177],[4804,227],[5873,277]],
  }
+ assert.equal(EVENT_THEMES.length,7);assert.equal(EVENT_OCCASIONS.length,5);assert.equal(EVENT_VARIANTS.length,21)
  assert.ok(EVENT_THEMES.every(t=>EVENT_OCCASIONS.includes(t.occasion)))
- assert.ok(eventTierMatches('P1',40));assert.ok(!eventTierMatches('P1',41));assert.ok(eventTierMatches('P2',41))
+ const rates=new Map(EVENT_VARIANTS.map(v=>[v.name,v.unitCents]))
+ for(const o of EVENT_OCCASIONS)for(const t of EVENT_TIERS){
+  const [pesos,pieces]=expected[o][t.number-1]
+  const recipe=lookupEventRecipe(o,t.id)
+  assert.deepEqual(recipe,lookupEventDraftRecipe(o,t.id))
+  assert.ok(recipe.length>1&&recipe.every(x=>Number.isInteger(x.qty)&&x.qty>0&&rates.get(x.name)===x.unitCents))
+  assert.equal(new Set(recipe.map(x=>x.name)).size,recipe.length)
+  assert.equal(recipe.find(x=>x.name==='Giant Donut').qty,o==='Kids’ Birthday'&&t.id==='P5'?2:1)
+  assert.equal(recipe.reduce((s,r)=>s+r.qty,0),pieces)
+  assert.equal(eventMenuReference(recipe),pesos*100)
+  assert.equal(eventPrice(pesos*100,'customized',0,0).total,pesos*108)
+ }
+ for(const [id,mp,circ] of [['P3',10,40],['P4',12,50],['P5',15,60]]){
+  const lines=Object.fromEntries(lookupEventRecipe('Gender Reveal',id).map(x=>[x.name,x.qty]))
+  assert.equal(lines['M-Puff'],mp)
+  assert.equal(lines['Glazed Circlets'],circ)
+  assert.equal(lines['Choco Lollisticks'],undefined)
+ }
+ assert.ok(eventTierMatches('P1',20,'Kids’ Birthday'))
+ assert.ok(!eventTierMatches('P1',29,'Baptism'));assert.ok(eventTierMatches('P1',30,'Baptism'))
+ assert.ok(eventTierMatches('P1',40,'Baptism'));assert.ok(!eventTierMatches('P1',41,'Baptism'));assert.ok(eventTierMatches('P2',41,'Baptism'))
 })
-test('Kids P1 recipe stays fixed, quantities and both draft rates reconcile',()=>{
+test('Kids P1 recipe stays fixed and customization applies only to the package',()=>{
  const recipe=lookupEventRecipe('Kids’ Birthday','P1')
- assert.deepEqual(recipe.map(x=>x.qty),[10,10,10,10,10,20,40,12,6,1])
- assert.equal(recipe.reduce((s,r)=>s+r.qty,0),129)
- assert.equal(eventMenuReference(recipe),163500)
- assert.equal(eventMenuReference(lookupEventDraftRecipe('Kids’ Birthday','P2')),234300)
- assert.equal(eventPrice(163500,'regular',0,0).total,163500)
- assert.equal(eventPrice(163500,'customized',0,0).total,176580)
- assert.deepEqual(eventPrice(163500,'customized',5000,11000),{base:163500,surcharge:13080,addons:5000,delivery:11000,total:192580})
- assert.equal(eventPrice(163500,'customized',0,null),null)
+ assert.deepEqual(recipe.map(x=>x.qty),[10,15,10,10,20,20,12,6,2,2,2,1])
+ assert.equal(eventPrice(154700,'regular',0,0).total,154700)
+ assert.equal(eventPrice(154700,'customized',0,0).total,167076)
+ assert.deepEqual(eventPrice(154700,'customized',5000,11000),{base:154700,surcharge:12376,addons:5000,delivery:11000,total:183076})
+ assert.equal(eventPrice(154700,'customized',0,null),null)
  assert.equal(eventPrice(0,'regular',0,0),null)
 })
 test('delivery uses existing road pricing, including started kilometers',async()=>{
@@ -59,7 +76,9 @@ test('inactive rollout and nonowner inbox access fail closed without reading DB'
  const config=await handleEventPreorders({...baseCtx,admin,body:{action:'event-config'}})
  assert.equal(config.enabled,true)
  assert.equal(config.previewRecipe.packageId,'P1')
- assert.equal(config.previewRecipe.items.length,10)
+ assert.equal(config.previewRecipe.items.length,12)
+ assert.equal(config.occasionTiers.Baptism[0].min,30)
+ assert.equal(config.occasionLabels['Adult Party'],'Birthday')
 })
 test('request tokens protect notes and chat; public selection omits staff notes and contact fields',async()=>{
  const touched=[]
