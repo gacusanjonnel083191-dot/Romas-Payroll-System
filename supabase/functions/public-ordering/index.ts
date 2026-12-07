@@ -141,7 +141,8 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
 
   if (action.startsWith('event-')) return handleEventPreorders({
     admin, request, body:{...body,action}, reply, rateSecret, staffIdentity, sha256,
-    enabled:Deno.env.get('EVENT_PREORDERS_ENABLED') === 'true',
+    // Activated for the approved event-package release; an explicit false pauses intake.
+    enabled:Deno.env.get('EVENT_PREORDERS_ENABLED') !== 'false',
     siteKey:TURNSTILE_SITE_KEY, secretKey:TURNSTILE_SECRET_KEY, apiKey:Deno.env.get('OPENROUTESERVICE_API_KEY') || '',
   })
 
@@ -525,3 +526,4 @@ Deno.serve(async request => {
   try { return await handle(admin, request, body, key) }
   catch { return response(origin, 503, {ok:false, message:'Ordering is temporarily unavailable.'}) }
 })
+

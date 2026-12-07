@@ -24,6 +24,7 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
  }
  if(action==='event-config')return ok({enabled:enabled&&Boolean(siteKey&&secretKey),siteKey:enabled&&secretKey?siteKey:'',occasions:EVENT_OCCASIONS,tiers:EVENT_TIERS,coverage:DELIVERY_COVERAGE,
    occasionTiers:Object.fromEntries(EVENT_OCCASIONS.map(o=>[o,eventTiersForOccasion(o)])),occasionLabels:Object.fromEntries(EVENT_OCCASIONS.map(o=>[o,eventOccasionLabel(o)])),
+   packages:EVENT_OCCASIONS.flatMap(occasion=>eventTiersForOccasion(occasion).map(tier=>({occasion,packageId:tier.id,items:lookupEventRecipe(occasion,tier.id)}))),
    previewRecipe:{occasion:EVENT_OCCASIONS[0],packageId:'P1',items:lookupEventRecipe(EVENT_OCCASIONS[0],'P1')}})
  if (!enabled) return fail(503,'Event pre-orders are not open yet.')
  if(action==='event-submit'){
@@ -154,3 +155,4 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
  }
  return fail(400,'Unknown event action.')
 }
+

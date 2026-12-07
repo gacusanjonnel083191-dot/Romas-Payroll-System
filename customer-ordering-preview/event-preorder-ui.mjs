@@ -15,7 +15,7 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
  const occasionLabel=name=>config.occasionLabels?.[name]??name
  const status=()=>root.querySelector('[data-event-status]')
  const show=(text)=>{if(alive&&status())status().textContent=text}
- const warn='Your event is not booked until Roma’s confirms availability and the final quote. No payment is collected on this page.'
+ const warn='Your event is not booked until Roma's confirms availability and the final quote. No payment is collected on this page.'
  function tracker(credential) {
   if(!alive)return
   const uri=new URL(location.href);uri.hash=new URLSearchParams({event:credential.orderId,key:credential.accessToken}).toString()
@@ -32,13 +32,13 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
     const r=await call('event-track',credential)
     if(!alive)return
     const o=r.order
-    data.innerHTML=`<h2>${esc(occasionLabel(o.occasion))} · ${esc(o.event_date)}</h2>
-     <p>${esc(o.guest_count)} guests · ${esc(o.fulfillment)} · ${o.design==='customized'?'Customized Design':'Regular Design'}</p>
-     <p><strong>${o.status==='quoted'?'Quote ready for review':o.status==='closed'?'Request closed':'Waiting for Roma’s review'}</strong></p>
+    data.innerHTML=`<h2>${esc(occasionLabel(o.occasion))} � ${esc(o.event_date)}</h2>
+     <p>${esc(o.guest_count)} guests � ${esc(o.fulfillment)} � ${o.design==='customized'?'Customized Design':'Regular Design'}</p>
+     <p><strong>${o.status==='quoted'?'Quote ready for review':o.status==='closed'?'Request closed':'Waiting for Roma's review'}</strong></p>
      <p>Delivery: ${o.delivery_fee_cents==null?'Quote required':php(o.delivery_fee_cents)}</p>
-     ${o.quote_total_cents==null?'':`<p>Base package: ${php(o.quote_base_cents)} · Design: ${php(o.quote_design_cents)} · Add-ons: ${php(o.quote_addon_cents)}</p><p><strong>Reviewed quote: ${php(o.quote_total_cents)}</strong></p><p>${esc(o.quote_details)}</p>`}
+     ${o.quote_total_cents==null?'':`<p>Base package: ${php(o.quote_base_cents)} � Design: ${php(o.quote_design_cents)} � Add-ons: ${php(o.quote_addon_cents)}</p><p><strong>Reviewed quote: ${php(o.quote_total_cents)}</strong></p><p>${esc(o.quote_details)}</p>`}
      <p><strong>Your special note:</strong> ${esc(o.customer_note||'None')}</p>
-     <h3>Private order chat</h3><div aria-live="polite">${r.messages.map(m=>`<p><strong>${m.sender==='staff'?'Roma’s Donuts':'You'}:</strong> ${esc(m.body)}</p>`).join('')||'<p>No messages yet.</p>'}</div>
+     <h3>Private order chat</h3><div aria-live="polite">${r.messages.map(m=>`<p><strong>${m.sender==='staff'?'Roma's Donuts':'You'}:</strong> ${esc(m.body)}</p>`).join('')||'<p>No messages yet.</p>'}</div>
      ${o.status==='closed'?'':`<form data-event-message><label>Reply <input name="message" maxlength="500" required></label> <button class="btn btn-primary" type="submit">Send</button></form>`}`
     const chat=data.querySelector('[data-event-message]')
     if(chat)chat.onsubmit=async e=>{
@@ -59,7 +59,7 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
   <div class="field-grid">
    <div class="field"><label>Occasion <select name="occasion" required>${config.occasions.map(x=>opt(x,occasionLabel(x))).join('')}</select></label></div>
    <div class="field"><label>Guest count <input name="guests" type="number" min="20" max="120" required inputmode="numeric" value="40"></label></div>
-   <div class="field"><label>Package <select name="packageId" required>${config.tiers.map(t=>opt(t.id,`Package ${t.number} (${t.min}–${t.max} guests)`)).join('')}</select></label></div>
+   <div class="field"><label>Package <select name="packageId" required>${config.tiers.map(t=>opt(t.id,`Package ${t.number} (${t.min}-${t.max} guests)`)).join('')}</select></label></div>
    <div class="field"><label>Design <select name="design"><option value="regular">Regular Design</option><option value="customized">Customized Design (+8%)</option></select></label></div>
    <div class="field"><label>Event date <input name="date" type="date" required></label></div>
    <div class="field"><label>Requested time <input name="time" type="time"></label></div>
@@ -72,6 +72,7 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
    <div class="field"><label>Map pin coordinates (optional) <input name="pin" maxlength="45" placeholder="Latitude, longitude"></label><small>We check the driving route from the dispatch branch before confirming the delivery fee.</small></div></div>
   <fieldset><legend>Optional add-ons (quoted separately)</legend>${ADDONS.map(x=>`<label style="display:inline-block;margin:4px 12px 4px 0"><input type="checkbox" name="addOns" value="${esc(x)}"> ${esc(x)}</label>`).join('')}</fieldset>
   <div class="field"><label>Special note or dedication <textarea name="note" maxlength="700" rows="3" placeholder="Greeting, theme, and venue instructions"></textarea></label></div>
+  <section data-event-package aria-label="Package inclusions"></section>
   <p role="status" aria-live="polite" data-event-price></p><div data-event-security></div>
   <p role="status" data-event-status aria-live="polite"></p><button class="btn btn-primary" type="submit">Send event request</button>
  </form>`
@@ -79,26 +80,33 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
  const form=root.querySelector('[data-event-form]')
  const fields=form.elements
  const update=(e)=>{
-  const n=Number(fields.guests.value)
+  let n=Number(fields.guests.value)
   const tiers=config.occasionTiers?.[fields.occasion.value]??config.tiers
   if(!e||e.target===fields.occasion){
    const selected=fields.packageId.value
    fields.guests.min=tiers[0].min
-   fields.packageId.innerHTML=tiers.map(t=>opt(t.id,`Package ${t.number} (${t.min}–${t.max} guests)`)).join('')
+   fields.packageId.innerHTML=tiers.map(t=>opt(t.id,`Package ${t.number} (${t.min}-${t.max} guests)`)).join('')
    fields.packageId.value=selected
   }
   const tier=tiers.find(t=>n>=t.min&&n<=t.max)
   if(e?.target===fields.guests&&tier)fields.packageId.value=tier.id
-  const requested=config.previewRecipe
+  if(e?.target===fields.packageId||e?.target===fields.occasion){
+   const selectedTier=tiers.find(t=>t.id===fields.packageId.value)
+   if(selectedTier&&(n<selectedTier.min||n>selectedTier.max)){n=selectedTier.min;fields.guests.value=String(n)}
+  }
+  const requested=config.packages?.find(p=>p.occasion===fields.occasion.value&&p.packageId===fields.packageId.value)??config.previewRecipe
   const price=root.querySelector('[data-event-price]')
+  const inclusions=root.querySelector('[data-event-package]')
+  inclusions.innerHTML=''
   const delivery=fields.fulfillment.value==='delivery'
   root.querySelector('[data-event-venue]').hidden=!delivery;fields.venue.required=delivery
-  if(!tier||tier.id!==fields.packageId.value){price.textContent='Choose a package for the guest count.';return}
+  if(!tiers.some(t=>t.id===fields.packageId.value&&n>=t.min&&n<=t.max)){price.textContent='Choose a package for the guest count.';return}
   if(requested?.occasion===fields.occasion.value&&requested.packageId===fields.packageId.value){
    const base=requested.items.reduce((s,r)=>s+r.qty*r.unitCents,0)
    const total=base+(fields.design.value==='customized'?Math.round(base*8/100):0)
-   price.textContent='Draft package estimate: '+php(total)+(delivery?' · Delivery quote required.':'.')+' Add-ons are separate.'
-  }else price.textContent='Recipe and price require a quote from Roma’s.'
+   inclusions.innerHTML=`<h2>Package inclusions</h2><ul>${requested.items.map(item=>`<li>${esc(item.qty)} x ${esc(item.name)}</li>`).join('')}</ul><p><strong>${esc(requested.items.reduce((sum,item)=>sum+item.qty,0))} pieces in total</strong></p>`
+   price.textContent='Package estimate: '+php(total)+(delivery?' � Delivery quote required.':'.')+' Add-ons are separate. Final price and availability are confirmed by Roma's.'
+  }else price.textContent='Recipe and price require a quote from Roma's.'
  }
  form.onchange=update;update()
  const securityTarget=root.querySelector('[data-event-security]')
@@ -134,3 +142,4 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
  if(initialCredential)tracker(initialCredential)
  return ()=>{alive=false;if(widget!=null)try{window.turnstile?.remove(widget)}catch{}}
 }
+
