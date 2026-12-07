@@ -5,6 +5,7 @@ import {customerPaymentReceiptHtml, customerRefundReceiptHtml} from './customer-
 import {customerRetailInvoiceHtml} from './customer-invoice.mjs';
 import {customerOrderAmounts, customerStatusLabel} from './customer-order-display.mjs';
 import {eventLinkCredential, mountEventPreorders} from './event-preorder-ui.mjs';
+import {DELIVERY_MAP_CENTERS as DEMO_CENTERS, mountDeliveryPinMap} from './delivery-pin-map.mjs';
 const EVENT_PREORDERS_UI=import.meta.env.VITE_EVENT_PREORDERS_ENABLED==='true';
 let eventConfig=null, eventCleanup=null;
 let eventCredential=EVENT_PREORDERS_UI?eventLinkCredential(location.hash):null;
@@ -12,12 +13,6 @@ let eventCredential=EVENT_PREORDERS_UI?eventLinkCredential(location.hash):null;
 const KEY = 'romas-public-ordering-preview-v1';
 const DELIVERY_RATE_VERSION = 2;
 const APPROVED_DELIVERY_RATE = Object.freeze({minimumFee:80, perKm:10, includedKm:3});
-// Approximate municipality centers for interaction design only. These are NOT Roma's branch pins.
-const DEMO_CENTERS = {
-  'Dagupan City':[16.043,120.334], 'Santa Barbara':[16.001,120.401], 'Binmaley':[16.032,120.270],
-  'Mangaldan':[16.072,120.403],
-  'Calasiao':[16.012,120.361], 'San Carlos':[15.927,120.349],
-};
 const firstAvailableDate = () => firstFulfillmentDate();
 const INITIAL = {
   settings:{...APPROVED_DELIVERY_RATE, deliveryRateVersion:DELIVERY_RATE_VERSION, branches:Object.fromEntries(BRANCH_NAMES.map(name => [name,{lat:DEMO_CENTERS[name][0],lng:DEMO_CENTERS[name][1],enabled:true}]))},
@@ -64,7 +59,6 @@ let addressMatches = [];
 let addressSearchTimer;
 let addressRequestId = 0;
 let map;
-let marker;
 let error = '';
 let toastTimer;
 const app = document.getElementById('app');
@@ -197,17 +191,21 @@ async function mountTurnstile(){
 }
 function render(){
   eventCleanup?.(); eventCleanup=null;
-  if(map){map.remove();map=null;marker=null;}
+  if(map){map.destroy();map=null;}
   if(turnstileWidgetId!==null&&window.turnstile){try{window.turnstile.remove(turnstileWidgetId)}catch{/* The old widget may already have been removed. */}}
   turnstileWidgetId=null;turnstileToken='';
   app.innerHTML=renderHeader()+(page==='shop'?renderShop():page==='checkout'?renderCheckout():page==='orders'?renderOrders():page==='events'?'<main class="shell"><nav class="catalog-tabs" aria-label="Order type"><button data-nav="shop" aria-pressed="false">Donuts</button><button data-nav="events" class="active" aria-pressed="true">Event Packages</button></nav><section data-event-preorder-root></section></main>':renderStaff())+`<footer class="footer"><strong>Roma's Donuts</strong> · ${LIVE_ORDERING?'Orders are submitted for staff confirmation':'Customer ordering concept · Local interactive preview, not a live ordering service'}</footer>`;
-  if(page==='checkout'&&draft.type==='delivery')setTimeout(initMap,0);
+  if(page==='checkout'&&draft.type==='delivery')initMap();
   if(page==='checkout'&&turnstileSiteKey)void mountTurnstile();
-  if(page==='events'&&eventConfig?.enabled)eventCleanup=mountEventPreorders(app.querySelector('[data-event-preorder-root]'),{config:eventConfig,call:liveCall,newCredential:newOrderCredential,loadTurnstile,initialCredential:eventCredential});
+  if(page==='events'&&eventConfig?.enabled)eventCleanup=mountEventPreorders(app.querySelector('[data-event-preorder-root]'),{config:eventConfig,call:liveCall,newCredential:newOrderCredential,loadTurnstile,initialCredential:eventCredential,addressSearchAvailable:liveAddressSearchAvailable});
 
 }
 
-function initMap(){const container=document.getElementById('location-map');if(!container||!window.L)return;const {L}=window;const center=draft.pin||{lat:DEMO_CENTERS[draft.town][0],lng:DEMO_CENTERS[draft.town][1]};container.innerHTML='';map=L.map(container).setView([center.lat,center.lng],draft.pin?14:12);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);if(draft.pin){marker=L.marker([draft.pin.lat,draft.pin.lng],{draggable:true}).addTo(map);marker.on('dragend',()=>setPin(marker.getLatLng()));}map.on('click',event=>setPin(event.latlng));setTimeout(()=>map?.invalidateSize(),150);}
+function initMap(){
+  map=mountDeliveryPinMap(document.getElementById('location-map'),{
+    center:DEMO_CENTERS[draft.town]||DEMO_CENTERS['Dagupan City'],pin:draft.pin,onPin:setPin,
+  });
+}
 function setPin(point,{lookup=true}={}){const lat=Number(point.lat),lng=Number(point.lng);if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return;draft.pin={lat,lng};draft.lat=lat.toFixed(6);draft.lng=lng.toFixed(6);draft.quote=null;if(!LIVE_ORDERING)draft.branch=suggestedBranch(draft.pin);const latInput=document.querySelector('[name="lat"]'),lngInput=document.querySelector('[name="lng"]');if(latInput)latInput.value=draft.lat;if(lngInput)lngInput.value=draft.lng;if(LIVE_ORDERING){if(lookup&&liveAddressSearchAvailable&&!draft.manualAddress){draft.address='';void lookupPinAddress(lat,lng);}render();}else calculateQuote();}
 async function lookupPinAddress(lat,lng){
   const requestId=++addressRequestId;

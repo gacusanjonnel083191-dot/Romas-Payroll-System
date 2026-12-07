@@ -1,3 +1,6 @@
+import {DELIVERY_MAP_CENTERS,mountDeliveryPinMap} from './delivery-pin-map.mjs'
+import {validDeliveryPoint} from '../supabase/functions/public-ordering/delivery-routing.mjs'
+
 const esc = v => String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const php = c => new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP'}).format(c/100)
 const ADDONS = ['Extra donuts','Take-home packs','On-site styling']
@@ -10,14 +13,16 @@ export function eventLinkCredential(hash) {
  const p=new URLSearchParams(hash.replace(/^#/,''));const x={orderId:p.get('event'),accessToken:p.get('key')}
  return valid(x)?x:null
 }
-export function mountEventPreorders(root,{config,call,newCredential,loadTurnstile,initialCredential}) {
- let alive=true, widget=null, security='', submitting=false
+export function mountEventPreorders(root,{config,call,newCredential,loadTurnstile,initialCredential,addressSearchAvailable=false}) {
+ let alive=true, widget=null, security='', submitting=false, venueMap=null, venuePin=null, searchVersion=0
+ const destroyMap=()=>{venueMap?.destroy();venueMap=null;++searchVersion}
  const occasionLabel=name=>config.occasionLabels?.[name]??name
  const status=()=>root.querySelector('[data-event-status]')
  const show=(text)=>{if(alive&&status())status().textContent=text}
  const warn='Your event is not booked until Roma’s confirms availability and the final quote. No payment is collected on this page.'
  function tracker(credential) {
   if(!alive)return
+  destroyMap()
   const uri=new URL(location.href);uri.hash=new URLSearchParams({event:credential.orderId,key:credential.accessToken}).toString()
   root.innerHTML=`<div class="page-head"><h1>Your event request</h1><p>${warn}</p></div>
    <section class="panel"><p><strong>Private request link:</strong> Keep this link private; anyone with it can view the request and chat.</p>
@@ -70,8 +75,14 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
    <div class="field"><label>Fulfillment <select name="fulfillment"><option value="pickup">Pickup</option><option value="delivery">Delivery</option></select></label></div>
   </div>
   <div data-event-venue hidden><div class="field"><label>Municipality <select name="municipality">${config.coverage.map(x=>opt(x)).join('')}</select></label></div>
-   <div class="field"><label>Venue address and landmark <input name="venue" maxlength="300"></label></div>
-   <div class="field"><label>Map pin coordinates (optional) <input name="pin" maxlength="45" placeholder="Latitude, longitude"></label><small>We check the driving route from the dispatch branch before confirming the delivery fee.</small></div></div>
+   <div class="field"><label>Venue address and landmark <input name="venue" maxlength="300" placeholder="Venue, street, barangay, or landmark"></label>
+   ${addressSearchAvailable?'<button type="button" class="btn btn-ghost" data-event-find>Find address on map</button><div class="address-results" data-event-results></div>':''}</div>
+   <p class="hint">Tap the map or drag the pin to mark the delivery entrance. A pin is optional if you provide the full venue address.</p>
+   <div class="map" data-event-map aria-label="Venue delivery map"><div class="map-fallback">Map unavailable? You can still enter the venue address above.</div></div>
+   <button type="button" class="btn btn-ghost" data-event-locate>Use my current location</button>
+   <button type="button" class="btn btn-ghost" data-event-clear hidden>Remove map pin</button>
+   <p class="hint" role="status" data-event-pin-status></p>
+   <p class="hint">Roma’s will verify the driving distance and delivery fee before confirming.</p></div>
   <fieldset><legend>Optional add-ons (quoted separately)</legend>${ADDONS.map(x=>`<label style="display:inline-block;margin:4px 12px 4px 0"><input type="checkbox" name="addOns" value="${esc(x)}"> ${esc(x)}</label>`).join('')}</fieldset>
   <div class="field"><label>Special note or dedication <textarea name="note" maxlength="700" rows="3" placeholder="Greeting, theme, and venue instructions"></textarea></label></div>
   <section data-event-package aria-label="Package inclusions"></section>
@@ -81,6 +92,62 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
  if(valid(last))root.querySelector('[data-event-last]').onclick=()=>tracker(last)
  const form=root.querySelector('[data-event-form]')
  const fields=form.elements
+ const venue=root.querySelector('[data-event-venue]')
+ const pinStatus=venue.querySelector('[data-event-pin-status]')
+ const clearPin=venue.querySelector('[data-event-clear]')
+ const results=venue.querySelector('[data-event-results]')
+ const center=()=>DELIVERY_MAP_CENTERS[fields.municipality.value]||DELIVERY_MAP_CENTERS['Dagupan City']
+ const setPin=(point,recenter=false)=>{
+  if(!alive||venue.hidden||!venue.isConnected)return
+  if(!validDeliveryPoint(point.lat,point.lng)){
+   venueMap?.setMarker(venuePin)
+   pinStatus.textContent='That location is outside the delivery map. Select the venue on the map or enter its address.'
+   return
+  }
+  venuePin={lat:point.lat,lng:point.lng}
+  venueMap?.setMarker(venuePin,{recenter})
+  clearPin.hidden=false
+  pinStatus.textContent='Delivery pin saved. Check that it marks the venue entrance.'
+ }
+ clearPin.onclick=()=>{
+  venuePin=null;venueMap?.setMarker(null);clearPin.hidden=true;pinStatus.textContent='Map pin removed.'
+ }
+ venue.querySelector('[data-event-locate]').onclick=()=>{
+  if(!navigator.geolocation){pinStatus.textContent='Location is unavailable. Tap the map or enter the venue address.';return}
+  const town=fields.municipality.value
+  const current=()=>alive&&venue.isConnected&&!venue.hidden&&town===fields.municipality.value
+  navigator.geolocation.getCurrentPosition(({coords})=>{
+   if(current())setPin({lat:coords.latitude,lng:coords.longitude},true)
+  },()=>{if(current())pinStatus.textContent='Could not get your location. Tap the map or enter the venue address.'},
+  {enableHighAccuracy:true,timeout:10000})
+ }
+ if(results){
+  fields.venue.addEventListener('input',()=>{++searchVersion;results.replaceChildren()})
+  venue.querySelector('[data-event-find]').onclick=async()=>{
+   const request=++searchVersion
+   const query=fields.venue.value.trim().slice(0,100)
+   const current=()=>alive&&!venue.hidden&&venue.isConnected&&request===searchVersion
+   results.textContent=query.length<3?'Enter at least 3 characters.':'Searching…'
+   if(query.length<3)return
+   try{
+    const response=await call('address-suggest',{query})
+    if(!current())return
+    results.textContent=''
+    for(const match of response.suggestions||[]){
+     if(!validDeliveryPoint(match.latitude,match.longitude)||typeof match.label!=='string'||!match.label.trim())continue
+     const button=document.createElement('button')
+     button.type='button';button.textContent=match.label
+     button.onclick=()=>{
+      fields.venue.value=match.label.slice(0,300)
+      results.replaceChildren()
+      setPin({lat:Number(match.latitude),lng:Number(match.longitude)},true)
+     }
+     results.append(button)
+    }
+    if(!results.childElementCount)results.textContent='No nearby match. Tap the map or use the address you entered.'
+   }catch{if(current())results.textContent='Address search is unavailable. Tap the map or use the address you entered.'}
+  }
+ }
  const update=(e)=>{
   let n=Number(fields.guests.value)
   const tiers=config.occasionTiers?.[fields.occasion.value]??config.tiers
@@ -101,7 +168,16 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
   const inclusions=root.querySelector('[data-event-package]')
   inclusions.innerHTML=''
   const delivery=fields.fulfillment.value==='delivery'
-  root.querySelector('[data-event-venue]').hidden=!delivery;fields.venue.required=delivery
+  venue.hidden=!delivery;fields.venue.required=delivery
+  if(delivery){
+   if(!venueMap)venueMap=mountDeliveryPinMap(venue.querySelector('[data-event-map]'),{
+    center:center(),pin:venuePin,onPin:setPin,
+   })
+   else if(e?.target===fields.fulfillment)venueMap.resize()
+   if(e?.target===fields.municipality){
+    clearPin.click();venueMap?.setCenter(center());++searchVersion;results?.replaceChildren()
+   }
+  }else{++searchVersion;results?.replaceChildren()}
   if(!tiers.some(t=>t.id===fields.packageId.value&&n>=t.min&&n<=t.max)){price.textContent='Choose a package for the guest count.';return}
   if(requested?.occasion===fields.occasion.value&&requested.packageId===fields.packageId.value){
    const base=requested.items.reduce((s,r)=>s+r.qty*r.unitCents,0)
@@ -121,19 +197,13 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
   e.preventDefault();if(submitting)return
   if(!security){show('Complete the security check.');return}
   const data=new FormData(form), str=k=>String(data.get(k)||'').trim(), delivery=str('fulfillment')==='delivery'
-  const pin=str('pin');let lat,lon
-  if(delivery&&pin){
-   const coordinates=pin.split(',').map(x=>x.trim())
-   if(coordinates.length!==2||coordinates.some(x=>!x||!Number.isFinite(Number(x)))){show('Enter map coordinates as latitude, longitude.');return}
-   ;[lat,lon]=coordinates.map(Number)
-  }
   const cred=saved(sessionStorage,pendingKey)||newCredential()
   save(sessionStorage,pendingKey,cred)
   const button=form.querySelector('button[type=submit]');submitting=true;button.disabled=true
   try{
    const result=await call('event-submit',{...cred,turnstileToken:security,occasion:str('occasion'),packageId:str('packageId'),guests:Number(str('guests')),
     design:str('design'),date:str('date'),time:str('time'),name:str('name'),phone:str('phone'),fulfillment:str('fulfillment'),venue:delivery?str('venue'):'',
-    municipality:delivery?str('municipality'):'',...(lat!=null?{latitude:lat,longitude:lon}:{}),addOns:data.getAll('addOns'),note:str('note')})
+    municipality:delivery?str('municipality'):'',...(delivery&&venuePin?{latitude:venuePin.lat,longitude:venuePin.lng}:{}),addOns:data.getAll('addOns'),note:str('note')})
    const record={orderId:result.orderId,accessToken:cred.accessToken}
    save(localStorage,storageKey,record)
    try{sessionStorage.removeItem(pendingKey)}catch{}
@@ -142,7 +212,7 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
   finally{submitting=false;button.disabled=false}
  }
  if(initialCredential)tracker(initialCredential)
- return ()=>{alive=false;if(widget!=null)try{window.turnstile?.remove(widget)}catch{}}
+ return ()=>{alive=false;destroyMap();if(widget!=null)try{window.turnstile?.remove(widget)}catch{}}
 }
 
 
