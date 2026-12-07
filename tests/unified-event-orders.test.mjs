@@ -1,3 +1,4 @@
+import {prepareReview} from '../supabase/functions/public-ordering/event-review.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -42,7 +43,7 @@ async function database(){
  insert into public.admin_users values('${OWNER}','Owner','owner','',true),('${STAFF}','Staff','manager','',true);
  create table public.daily_sales_online_payments(id uuid,customer_order_id uuid);
  `)
- for(const file of ['20261015074848_public_customer_order_foundation.sql','20261027132531_customer_order_staff_phone_confirmation.sql','20261029090000_customer_ordering_control.sql','20261029091500_customer_delivery_quote.sql','20261030090000_customer_order_completion.sql','20261102015558_customer_order_retail_invoices.sql','20261206080000_event_preorders.sql','20261207090000_unified_customer_event_orders.sql']){
+ for(const file of ['20261015074848_public_customer_order_foundation.sql','20261027132531_customer_order_staff_phone_confirmation.sql','20261029090000_customer_ordering_control.sql','20261029091500_customer_delivery_quote.sql','20261030090000_customer_order_completion.sql','20261102015558_customer_order_retail_invoices.sql','20261206080000_event_preorders.sql','20261207090000_unified_customer_event_orders.sql','20261207133000_event_order_review.sql']){
   await db.exec(read('supabase/migrations/'+file))
  }
  await db.exec(`update customer_ordering_control set enabled=true;
@@ -126,3 +127,48 @@ test('unlinked cancellation preserves request and reason, rejects stale/repeated
  }finally{await db.close()}
 })
 
+
+test('event-only verified address, direct acceptance, rollback, idempotency and invoice',async()=>{
+ const db=await database()
+ try{
+  await seed(db,{fulfillment:'delivery'})
+  await db.exec("update event_preorders set status='requested',quoted_at=null,add_ons='[\"Extra donuts\"]'")
+  const o=(await db.query('select * from event_preorders')).rows[0]
+  const d={status:'requested',version:null,previousFee:11000,previousKm:o.road_km,previousBranch:o.dispatch_location,
+   branch:'Dagupan City',time:'10:00',venue:'Test venue',landmark:'Gate one',km:6,base:154700,extraItems:[],total:165700,addressVerified:true,called:true}
+  assert.throws(()=>prepareReview(o,d,true),/quantities/)
+  d.noExtras=true
+  assert.throws(()=>prepareReview(o,{...d,called:false},true),/phone/)
+  assert.throws(()=>prepareReview(o,{...d,addressVerified:false},true),/address/)
+  const {review,items}=prepareReview(o,d,true)
+  const go=async(actor=OWNER,r=review,lines=items)=>(await db.query('select event_review_order($1,$2,$3,$4,true) id',[ID,actor,JSON.stringify(r),JSON.stringify(lines)])).rows[0].id
+  await assert.rejects(go(STAFF),/Owner/)
+  await assert.rejects(go(OWNER,{...review,previousFee:0}),/Stale/)
+  await assert.rejects(go(OWNER,review,items.slice(1)),/reconcile/)
+  assert.equal((await db.query('select status from event_preorders')).rows[0].status,'requested')
+  const id=await go()
+  assert.equal(await go(),id)
+  const row=(await db.query('select * from customer_orders')).rows[0]
+  assert.equal(row.status,'accepted')
+  assert.equal(row.delivery_latitude,null)
+  assert.ok(row.phone_verified_at)
+  await assert.rejects(db.query('update customer_orders set event_preorder_id=null'),/fulfillment_details/)
+  const inv=(await db.query('select total from customer_order_retail_invoices')).rows
+  assert.equal(inv.length,1)
+  assert.equal(Number(inv[0].total),1657)
+ }finally{await db.close()}
+})
+
+test('custom price requires saved quote and a new call before acceptance',()=>{
+ const o={...quoted(),fulfillment:'pickup',status:'requested',quoted_at:null,design:'customized'}
+ const d={status:'requested',version:null,previousFee:0,previousKm:null,previousBranch:null,branch:'Dagupan City',time:'10:00',base:100000,extraItems:[{name:'Choco Balls',qty:2}],total:109200,called:true}
+ Object.assign(o,{road_km:null,dispatch_location:null})
+ assert.throws(()=>prepareReview(o,d,true),/Save the customized/)
+ const {review}=prepareReview(o,d,false)
+ assert.equal(review.price.surcharge,8000)
+ assert.equal(review.price.addons,1200)
+ assert.equal(review.called,false)
+ Object.assign(o,{review_data:review,status:'quoted',quoted_at:'new',quote_base_cents:100000,quote_addon_cents:1200,quote_total_cents:109200,quote_details:review.details})
+ assert.throws(()=>prepareReview(o,d,true),/changed/)
+ assert.equal(prepareReview(o,{...d,status:'quoted',version:'new'},true).review.price.total,109200)
+})

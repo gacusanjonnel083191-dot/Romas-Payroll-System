@@ -484,7 +484,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
           {detail.fulfillment_type==='delivery' && <>
             <p><strong>Delivery destination:</strong> {detail.delivery_address}, {detail.delivery_municipality}</p>
             <p><strong>Landmark:</strong> {detail.delivery_landmark}</p>
-            <p><a href={`https://www.openstreetmap.org/?mlat=${Number(detail.delivery_latitude)}&mlon=${Number(detail.delivery_longitude)}#map=16/${Number(detail.delivery_latitude)}/${Number(detail.delivery_longitude)}`} target="_blank" rel="noreferrer">View customer map pin ↗</a></p>
+            {detail.delivery_latitude!=null&&detail.delivery_longitude!=null?<p><a href={`https://www.openstreetmap.org/?mlat=${Number(detail.delivery_latitude)}&mlon=${Number(detail.delivery_longitude)}#map=16/${Number(detail.delivery_latitude)}/${Number(detail.delivery_longitude)}`} target="_blank" rel="noreferrer">View customer map pin ↗</a></p>:<p>Verified delivery address · no map pin</p>}
             {detail.delivery_quoted_at
               ? <p className="staff-hint" role="status">Delivery quote: {detail.distance_km} road km from {detail.delivery_origin_location}; fee {money(detail.delivery_fee)}. Confirm the full {money(detail.total)} with the customer before accepting.</p>
               : <p className="staff-hint" role="status">Road distance and delivery fee have not been confirmed. This request cannot be accepted yet.</p>}

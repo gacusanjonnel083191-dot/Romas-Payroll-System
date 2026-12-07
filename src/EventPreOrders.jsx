@@ -88,8 +88,6 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
  const [selectedId,setSelectedId]=useState(null),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false)
  const [error,setError]=useState(''),[notice,setNotice]=useState('')
  const [staffNote,setStaffNote]=useState(''),[chat,setChat]=useState('')
- const [origin,setOrigin]=useState(''),[roadKm,setRoadKm]=useState(''),[routeInputsDirty,setRouteInputsDirty]=useState(false)
- const [base,setBase]=useState(''),[addOns,setAddOns]=useState('0'),[quoteNote,setQuoteNote]=useState(''),[confirmed,setConfirmed]=useState(false)
  const selected=useRef(null),loadGeneration=useRef(0),listGeneration=useRef(0),actionBusy=useRef(false)
  const call=useCallback((action,data={})=>callStaffOrdering(client,serviceUrl,publishableKey,action,data),[client,serviceUrl,publishableKey])
  const list=useCallback(async()=>{
@@ -120,13 +118,12 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
 
  async function choose(id) {
   selected.current=id;setSelectedId(id);setDetail(null);setLoading(true);setError('');setNotice('')
-  setStaffNote('');setChat('');setOrigin('');setRoadKm('');setRouteInputsDirty(false);setBase('');setAddOns('0');setQuoteNote('');setConfirmed(false)
+  setStaffNote('');setChat('')
   const token=++loadGeneration.current
   try{
    const r=await call('event-staff-get',{orderId:id})
    if(token!==loadGeneration.current||selected.current!==id)return
-   setDetail(r);setStaffNote(r.order.staff_note||'');setOrigin(r.order.dispatch_location||'')
-   if(r.order.road_km!=null)setRoadKm(String(r.order.road_km))
+   setDetail(r);setStaffNote(r.order.staff_note||'')
   }catch(e){if(selected.current===id&&token===loadGeneration.current)setError(e.message)}
   finally{if(selected.current===id&&token===loadGeneration.current)setLoading(false)}
  }
@@ -143,18 +140,10 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
   finally{actionBusy.current=false;setBusy(false)}
  }
  const order=detail?.order
- const draftBase=cents(base)
- const quoteDelivery = routeInputsDirty ? null : order?.delivery_fee_cents
- const draft=order&&eventPrice(draftBase,order.design,cents(addOns),quoteDelivery)
- const reviewed=order?.status==='quoted'?{
-  base:order.quote_base_cents,surcharge:order.quote_design_cents,addons:order.quote_addon_cents,delivery:order.delivery_fee_cents,total:order.quote_total_cents,
- }:null
- const routeSaved = r=>{setRoadKm(String(r.roadKm));setRouteInputsDirty(false);setConfirmed(false)}
  const refresh=async()=>{setError('');try{await list();if(selected.current)await load(selected.current);void onAlertsChange?.()}catch(e){setError(e.message)}}
- const quoteAllowed=Boolean(draft&&confirmed&&!busy)
  const noPin=order?.latitude==null||order?.longitude==null
  return <section className="evpo" aria-label="Events Pre-Orders">
-  <header className="evpo-head"><h2>Events Pre-Orders</h2><p>Review event requests and quotes, then manage accepted orders using the same invoice, payment and fulfillment controls as regular orders.</p></header>
+  <header className="evpo-head"><h2>Events Pre-Orders</h2><p>Review the package, verify fulfillment and confirm the total with the customer by phone.</p></header>
   <nav className="evpo-views" aria-label="Event pre-order views">
    {enabled&&<button type="button" aria-pressed={view==='inbox'} onClick={()=>setView('inbox')}>Request inbox</button>}
    <button type="button" aria-pressed={view==='planner'} onClick={()=>setView('planner')}>Package planner</button>
@@ -179,34 +168,13 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
        {order.fulfillment==='delivery'&&!noPin&&<p><a href={`https://www.openstreetmap.org/?mlat=${Number(order.latitude)}&mlon=${Number(order.longitude)}#map=16/${Number(order.latitude)}/${Number(order.longitude)}`} target="_blank" rel="noreferrer">Check customer’s venue pin</a></p>}
        <p><strong>Customer note:</strong> {order.customer_note||'None'}</p>
        <p><strong>Requested add-ons:</strong> {order.add_ons?.length?order.add_ons.join(', '):'None'}</p>
-       <RecipeLines items={order.recipe_snapshot}/>
-       {order.reference_cents!=null&&<p className="evpo-muted">Stored menu reference: {php(order.reference_cents)}. Verify the actual selling price.</p>}
+       <details><summary>Package contents · {php(order.reference_cents)}</summary><RecipeLines items={order.recipe_snapshot}/></details>
       </section>
-      {order.fulfillment==='delivery'&&<section className="evpo-card"><h3>Delivery quote</h3>
-       <p>{order.delivery_fee_cents==null?'Quote required':`${php(order.delivery_fee_cents)} · ${order.road_km} road km from ${order.dispatch_location}`}</p>
-       {order.status==='requested'&&<>
-        <div className="evpo-fields"><label>Dispatch branch<select value={origin} onChange={e=>{setOrigin(e.target.value);setRouteInputsDirty(true);setConfirmed(false)}}><option value="">Select branch</option>{origins.map(b=><option key={b.name}>{b.name}</option>)}</select></label>
-        <label>Verified road distance (km)<input type="number" min="0" max="100" step=".001" value={roadKm} onChange={e=>{setRoadKm(e.target.value);setRouteInputsDirty(true);setConfirmed(false)}}/></label></div>
-        <p className="evpo-muted">₱80 for the first 3 road km, then ₱10 per started km. {noPin?'No customer pin is set. Ask for the pin or confirm driving distance before saving.':'Use the customer’s verified pin for automatic routing.'}</p>
-        <div className="evpo-actions"><button type="button" disabled={busy||!origin||noPin} onClick={()=>void run('event-staff-route',{originLocation:origin},'Automatic delivery fee saved.',routeSaved)}>Calculate driving fee</button>
-         <button type="button" className="evpo-secondary" disabled={busy||!origin||!/^\d+(?:\.\d{1,3})?$/.test(roadKm)||Number(roadKm)>100} onClick={()=>void run('event-staff-route',{originLocation:origin,roadKm:Number(roadKm)},'Delivery fee saved using verified distance.',routeSaved)}>Save verified road distance</button></div>
-       </>}
-      </section>}
-      <section className="evpo-card"><h3>{reviewed?'Reviewed quote':'Prepare customer quote'}</h3>
-       {reviewed?<><QuoteTotals price={reviewed} design={order.design} final/><p>{order.quote_details}</p><small>Quoted {dateTime(order.quoted_at)}. Availability and payment are handled separately.</small></>:order.status==='requested'&&<form onSubmit={e=>{e.preventDefault();if(quoteAllowed)void run('event-staff-quote',{baseCents:draftBase,addOnCents:cents(addOns),deliveryFeeCents:order.delivery_fee_cents,details:quoteNote,confirmed},'Quote saved. The customer can view it through their private request link.',()=>setConfirmed(false))}}>
-        <div className="evpo-fields"><label>Confirmed base price (₱)<input type="number" min=".01" step=".01" required value={base} onChange={e=>{setBase(e.target.value);setConfirmed(false)}}/></label>
-        <label>Agreed add-ons (₱)<input type="number" min="0" step=".01" required value={addOns} onChange={e=>{setAddOns(e.target.value);setConfirmed(false)}}/></label></div>
-        <QuoteTotals price={draft} base={draftBase} design={order.design} extras={cents(addOns)} delivery={quoteDelivery}/>
-        {routeInputsDirty&&<p className="evpo-warn">Save or recalculate the changed delivery details before issuing a quote.</p>}
-        <label>Customer-facing quote details<textarea rows="3" maxLength={700} value={quoteNote} onChange={e=>{setQuoteNote(e.target.value);setConfirmed(false)}} required={Boolean(order.design==='customized'||order.add_ons?.length||!order.recipe_snapshot?.length)}/></label>
-        <label className="evpo-confirm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I confirmed the date, capacity, design, included items, and charges.</label>
-        <button type="submit" disabled={!quoteAllowed}>Save reviewed quote</button>
-       </form>}
-      </section>
+      {!order.customer_order_id&&!closedStatuses.has(order.status)&&<EventOrderActions key={order.id+'-'+order.quoted_at} order={order} origins={origins} busy={busy} run={run} onAccepted={onForecastChanged} error={error}/>}
+      {order.customer_order_id&&<p className="evpo-notice">Linked order · {php(order.quote_total_cents)} · {order.quote_details}</p>}
       <section className="evpo-card"><h3>Staff-only note</h3><p className="evpo-muted">Internal note, not shown to the customer.</p>
        <form onSubmit={e=>{e.preventDefault();void run('event-staff-note',{note:staffNote},'Staff note saved.')}}><label>Internal note<textarea rows="3" maxLength={700} value={staffNote} onChange={e=>setStaffNote(e.target.value)}/></label><button type="submit" disabled={busy}>Save staff note</button></form>
       </section>
-      {!order.customer_order_id&&!closedStatuses.has(order.status)&&<EventOrderActions key={order.id} order={order} origins={origins} busy={busy} run={run}/>}
       {order.customer_order_id&&<div className="customer-order-module"><StaffOrderQueue key={order.customer_order_id} client={client} serviceUrl={serviceUrl} publishableKey={publishableKey} embedded orderKind="event" focusOrderId={order.customer_order_id} onOrdersChange={onAlertsChange} onForecastChanged={()=>{onForecastChanged?.();void refresh()}} onPaymentRecorded={onPaymentRecorded}/></div>}
       {!order.customer_order_id&&<section className="evpo-card"><div className="evpo-between"><h3>Private order chat</h3><button type="button" className="evpo-secondary" disabled={busy} onClick={()=>void run('event-staff-chat-read',{},'Chat marked as read.')}>Mark chat read</button></div>
        <div className="evpo-messages" aria-live="polite">{detail.messages?.length?detail.messages.map(m=><p key={m.id}><strong>{m.sender==='staff'?'Roma’s Donuts':'Customer'}</strong> <small>{dateTime(m.created_at)}</small><br/>{m.body}</p>):<p>No messages yet.</p>}</div>

@@ -1,3 +1,4 @@
+import {prepareReview} from './event-review.mjs'
 import {eventOrderLines} from './event-order-bridge.mjs'
 import {consumeRateLimit, normalizePhoneForLimit} from './rate-limit.mjs'
 import {verifyTurnstileToken} from './turnstile.mjs'
@@ -7,7 +8,7 @@ import {EVENT_OCCASIONS, EVENT_TIERS, EVENT_ADDONS, eventTierMatches, eventTiers
 
 const TABLE='event_preorders', CHAT='event_preorder_messages'
 const PUBLIC='id,occasion,package_id,guest_count,event_date,event_time,design,fulfillment,venue,municipality,customer_note,add_ons,recipe_snapshot,reference_cents,delivery_fee_cents,road_km,dispatch_location,quote_base_cents,quote_design_cents,quote_addon_cents,quote_total_cents,quote_details,quoted_at,status,created_at,customer_order_id'
-const STAFF=PUBLIC+',customer_name,customer_phone,staff_note,reviewed_at,latitude,longitude'
+const STAFF=PUBLIC+',customer_name,customer_phone,staff_note,reviewed_at,latitude,longitude,review_data'
 const MSG='id,sender,body,created_at'
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const goodTime=/^(?:[01]\d|2[0-3]):[0-5]\d$/
@@ -103,6 +104,15 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
   const result=await admin.from('customer_orders').select('id,order_code,status,payment_status,total,scheduled_at,pickup_location,delivery_fee').eq('id',order.customer_order_id).maybeSingle()
   if(result.error||!result.data)return fail(503,'The linked order is temporarily unavailable.')
   linked=result.data
+ }
+ if(action==='event-staff-accept'||action==='event-staff-save-review'){
+  if(staff.accessLevel!=='full')return fail(403,'Full order-management access is required.')
+  const accept=action==='event-staff-accept'
+  if(linked)return fail(409,'Already processed. Refresh to see the linked order.')
+  let prepared
+  try{prepared=prepareReview(order,body,accept)}catch(e){return fail(422,e.message)}
+  const {data,error}=await admin.rpc('event_review_order',{p_id:id,p_actor:staff.id,p_review:prepared.review,p_items:prepared.items,p_accept:accept})
+  return error||!data?fail(409,'Could not save. Reopen the request and check the date, active branch and ordering status.'):ok({orderId:data})
  }
  if(action==='event-staff-create-order'){
   if(staff.accessLevel!=='full')return fail(403,'Full order-management access is required.')

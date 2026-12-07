@@ -16,23 +16,25 @@ async function component(path){
  await writeFile(temp,out.code)
  try{return (await import(temp.href+'?'+Date.now())).default}finally{await unlink(temp)}
 }
-test('unlinked event controls require a reason and verified order details',async()=>{
+test('single review calculates optional extras and requires a real phone confirmation',async()=>{
  const Actions=await component('src/EventOrderActions.jsx'),calls=[]
- const order={id:'event',status:'quoted',fulfillment:'pickup',event_time:'10:00:00',quote_total_cents:154700,add_ons:[]}
+ const order={id:'event',design:'regular',status:'requested',fulfillment:'pickup',event_time:'10:00:00',reference_cents:600,recipe_snapshot:[{name:'Choco Balls',qty:1,unitCents:600}],delivery_fee_cents:0,add_ons:['Extra donuts']}
  render(React.createElement(Actions,{order,origins:[{name:'Dagupan City'}],busy:false,run:async(...args)=>calls.push(args)}))
  try{
-  assert.equal(screen.getByRole('button',{name:'Cancel order'}).disabled,true)
-  fireEvent.change(screen.getByLabelText('Reason or review note'),{target:{value:'Customer requested cancellation'}})
-  fireEvent.click(screen.getByRole('button',{name:'Cancel order'}))
-  assert.equal(calls[0][0],'event-staff-cancel')
-  assert.equal(calls[0][1].expectedStatus,'quoted')
-  assert.equal(screen.getByRole('button',{name:'Continue to order review'}).disabled,true)
-  fireEvent.change(screen.getByLabelText('Pickup branch'),{target:{value:'Dagupan City'}})
-  fireEvent.click(screen.getByRole('checkbox'))
-  fireEvent.submit(screen.getByRole('button',{name:'Continue to order review'}).closest('form'))
-  assert.equal(calls[1][0],'event-staff-create-order')
-  assert.equal(calls[1][1].expectedQuoteCents,154700)
-  assert.equal(calls[1][1].pickupLocation,'Dagupan City')
+  const button=name=>screen.getByRole('button',{name})
+  assert.equal(button('Accept order').disabled,true)
+  fireEvent.change(screen.getByLabelText(/Add an item/),{target:{value:'Choco Balls'}})
+  fireEvent.click(screen.getByLabelText(/I called/))
+  fireEvent.click(button('Accept order'))
+  assert.equal(calls[0][0],'event-staff-accept')
+  assert.equal(calls[0][1].total,1200)
+  fireEvent.click(button('Edit order'))
+  assert.equal(button('Accept order').disabled,true)
+  fireEvent.click(button('Cancel order'))
+  assert.equal(button('Confirm cancellation').disabled,true)
+  fireEvent.change(screen.getByLabelText('Reason or review note'),{target:{value:'Customer request'}})
+  fireEvent.click(button('Confirm cancellation'))
+  assert.equal(calls[1][0],'event-staff-cancel')
  }finally{cleanup()}
 })
 test('event uses the actual regular Accept, Cancel, payment and refund controls with the same guards',async()=>{
@@ -74,3 +76,23 @@ test('event uses the actual regular Accept, Cancel, payment and refund controls 
  }finally{cleanup();globalThis.fetch=originalFetch}
 })
 
+
+test('saved delivery with no GPS, explicit no extras and changed amount',async()=>{
+ const Actions=await component('src/EventOrderActions.jsx'),calls=[]
+ const order={id:'event',design:'regular',status:'quoted',quoted_at:'2026-12-07',fulfillment:'delivery',event_time:null,reference_cents:287200,recipe_snapshot:[{name:'Choco Balls',qty:1,unitCents:287200}],delivery_fee_cents:11000,road_km:5.002,dispatch_location:'Dagupan City',venue:'Test venue',municipality:'Test town',quote_total_cents:299700,quote_base_cents:287200,quote_addon_cents:1500,add_ons:['Extra donuts']}
+ render(React.createElement(Actions,{order,origins:[{name:'Dagupan City'}],busy:false,run:async(...args)=>calls.push(args)}))
+ try{
+  const btn=screen.getByRole('button',{name:'Accept order'})
+  assert.equal(btn.disabled,true)
+  fireEvent.change(screen.getByLabelText(/Event time/),{target:{value:'12:00'}})
+  fireEvent.change(screen.getByLabelText(/Landmark/),{target:{value:'Gate one'}})
+  fireEvent.click(screen.getByLabelText(/I verified/))
+  fireEvent.click(screen.getByLabelText(/Customer confirmed no extra/))
+  assert.ok(screen.getByText(/Total changed/))
+  fireEvent.click(screen.getByLabelText(/I called/))
+  fireEvent.click(btn)
+  assert.equal(calls[0][1].total,298200)
+  assert.equal(calls[0][1].noExtras,true)
+  assert.equal(calls[0][1].km,5.002)
+ }finally{cleanup()}
+})
