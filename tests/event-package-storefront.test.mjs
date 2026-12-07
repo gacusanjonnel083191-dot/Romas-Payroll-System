@@ -19,7 +19,7 @@ test('customer can inspect every approved package with matching quantities and e
    select('occasion',p.occasion);select('packageId',p.packageId)
    const inclusions=root.querySelector('[data-event-package]')
    assert.equal(inclusions.querySelectorAll('li').length,p.items.length)
-   for(const item of p.items)assert.ok(inclusions.textContent.includes(`${item.qty} x ${item.name}`))
+   for(const item of p.items)assert.ok(inclusions.textContent.includes(`${item.qty} × ${item.name}`))
    const base=eventMenuReference(p.items)
    select('design','regular')
    assert.ok(root.querySelector('[data-event-price]').textContent.includes(new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP'}).format(base/100)))
