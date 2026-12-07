@@ -17,7 +17,7 @@ function makeLeaflet(){
  }
  return {L,maps}
 }
-function fixture(t){
+function fixture(t,{addressSearchAvailable=true,deferLocation=false}={}){
  const dom=new JSDOM('<div id="root"></div>',{url:'https://example.test/order'})
  const {window}=dom
  for(const key of ['window','document','location','localStorage','sessionStorage','navigator','FormData']){
@@ -28,9 +28,10 @@ function fixture(t){
  const calls=[]
  const {L,maps}=makeLeaflet()
  window.L=L
- Object.defineProperty(window.navigator,'geolocation',{value:{getCurrentPosition(fn){fn({coords:{latitude:moved.lat,longitude:moved.lng}})}}})
+ const locations=[]
+ Object.defineProperty(window.navigator,'geolocation',{value:{getCurrentPosition(fn){const resolve=()=>fn({coords:{latitude:moved.lat,longitude:moved.lng}});if(deferLocation)locations.push(resolve);else resolve()}}})
  const config={coverage:['Dagupan City','Calasiao'],occasions:['Wedding'],tiers:[{id:'P1',number:1,min:20,max:40}],siteKey:'mock'}
- const cleanup=mountEventPreorders(document.querySelector('#root'),{config,addressSearchAvailable:true,
+ const cleanup=mountEventPreorders(document.querySelector('#root'),{config,addressSearchAvailable,
   async call(action,body){calls.push({action,body});if(action==='address-suggest')return {suggestions:[{label:'Test Venue',latitude:good.lat,longitude:good.lng}]};throw Error('Test fixture: stop before checkout')},
   newCredential:()=>({requestId:'not-a-live-request',accessToken:'mock'}),
   loadTurnstile:async()=>({render(_,opts){opts.callback('test-only');window.turnstile={reset(){opts.callback('test-only')}};return 0}}),
@@ -39,7 +40,7 @@ function fixture(t){
  const form=document.querySelector('[data-event-form]')
  const change=(name,value)=>{form.elements[name].value=value;form.elements[name].dispatchEvent(new window.Event('change',{bubbles:true}))}
  const submit=async()=>{await Promise.resolve();await form.onsubmit({preventDefault(){}});return calls.at(-1).body}
- return {form,change,maps,submit,cleanup,calls}
+ return {form,change,maps,submit,cleanup,calls,locations}
 }
 test('delivery map captures a tapped and dragged venue pin without resetting the venue field',async t=>{
  const {form,change,maps,submit,cleanup}=fixture(t)
@@ -88,5 +89,35 @@ test('out-of-area pin is ignored and no GPS dependency blocks manual delivery',a
  form.elements.venue.value='Full address'
  maps[0].listeners.click({latlng:{lat:0,lng:0}})
  assert.match(form.querySelector('[data-event-pin-status]').textContent,/outside/)
+ assert.equal('latitude' in await submit(),false)
+})
+
+
+for(const addressSearchAvailable of [true,false]){
+ test(`editing a selected venue clears old coordinates (search ${addressSearchAvailable?'on':'off'})`,async t=>{
+  const {form,change,maps,submit}=fixture(t,{addressSearchAvailable})
+  change('fulfillment','delivery')
+  const venue=form.elements.venue
+  venue.value='Venue A'
+  maps[0].listeners.click({latlng:good})
+  venue.value='Venue B'
+  venue.dispatchEvent(new window.Event('input',{bubbles:true}))
+  const request=await submit()
+  assert.equal(request.venue,'Venue B')
+  assert.equal('latitude' in request,false)
+  assert.equal('longitude' in request,false)
+  assert.equal(maps[0].marker.removed,true)
+  maps[0].listeners.click({latlng:moved})
+  const repinned=await submit()
+  assert.deepEqual([repinned.latitude,repinned.longitude],[moved.lat,moved.lng])
+ })
+}
+test('location response requested before an address edit cannot restore stale coordinates',async t=>{
+ const {form,change,locations,submit}=fixture(t,{deferLocation:true})
+ change('fulfillment','delivery')
+ form.querySelector('[data-event-locate]').click()
+ form.elements.venue.value='Different venue'
+ form.elements.venue.dispatchEvent(new window.Event('input',{bubbles:true}))
+ locations[0]()
  assert.equal('latitude' in await submit(),false)
 })

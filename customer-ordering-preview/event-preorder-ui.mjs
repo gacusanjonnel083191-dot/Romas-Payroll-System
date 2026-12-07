@@ -14,7 +14,7 @@ export function eventLinkCredential(hash) {
  return valid(x)?x:null
 }
 export function mountEventPreorders(root,{config,call,newCredential,loadTurnstile,initialCredential,addressSearchAvailable=false}) {
- let alive=true, widget=null, security='', submitting=false, venueMap=null, venuePin=null, searchVersion=0
+ let alive=true, widget=null, security='', submitting=false, venueMap=null, venuePin=null, venuePinAddress=null, searchVersion=0, locationVersion=0
  const destroyMap=()=>{venueMap?.destroy();venueMap=null;++searchVersion}
  const occasionLabel=name=>config.occasionLabels?.[name]??name
  const status=()=>root.querySelector('[data-event-status]')
@@ -104,25 +104,35 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
    pinStatus.textContent='That location is outside the delivery map. Select the venue on the map or enter its address.'
    return
   }
+  ++locationVersion
   venuePin={lat:point.lat,lng:point.lng}
+  venuePinAddress=fields.venue.value.trim()
   venueMap?.setMarker(venuePin,{recenter})
   clearPin.hidden=false
   pinStatus.textContent='Delivery pin saved. Check that it marks the venue entrance.'
  }
- clearPin.onclick=()=>{
-  venuePin=null;venueMap?.setMarker(null);clearPin.hidden=true;pinStatus.textContent='Map pin removed.'
+ const removePin=message=>{
+  ++locationVersion;venuePin=null;venuePinAddress=null;venueMap?.setMarker(null)
+  clearPin.hidden=true;pinStatus.textContent=message
  }
+ clearPin.onclick=()=>removePin('Map pin removed.')
+ const venueEdited=()=>{
+  ++locationVersion;++searchVersion;results?.replaceChildren()
+  if(venuePin&&venuePinAddress!==fields.venue.value.trim())
+   removePin('Address changed. Place a new pin if you want to mark this venue.')
+ }
+ fields.venue.addEventListener('input',venueEdited)
+ fields.venue.addEventListener('change',venueEdited)
  venue.querySelector('[data-event-locate]').onclick=()=>{
   if(!navigator.geolocation){pinStatus.textContent='Location is unavailable. Tap the map or enter the venue address.';return}
-  const town=fields.municipality.value
-  const current=()=>alive&&venue.isConnected&&!venue.hidden&&town===fields.municipality.value
+  const request=++locationVersion, town=fields.municipality.value, address=fields.venue.value.trim()
+  const current=()=>alive&&venue.isConnected&&!venue.hidden&&request===locationVersion&&town===fields.municipality.value&&address===fields.venue.value.trim()
   navigator.geolocation.getCurrentPosition(({coords})=>{
    if(current())setPin({lat:coords.latitude,lng:coords.longitude},true)
   },()=>{if(current())pinStatus.textContent='Could not get your location. Tap the map or enter the venue address.'},
   {enableHighAccuracy:true,timeout:10000})
  }
  if(results){
-  fields.venue.addEventListener('input',()=>{++searchVersion;results.replaceChildren()})
   venue.querySelector('[data-event-find]').onclick=async()=>{
    const request=++searchVersion
    const query=fields.venue.value.trim().slice(0,100)
@@ -177,7 +187,7 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
    if(e?.target===fields.municipality){
     clearPin.click();venueMap?.setCenter(center());++searchVersion;results?.replaceChildren()
    }
-  }else{++searchVersion;results?.replaceChildren()}
+  }else{++searchVersion;++locationVersion;results?.replaceChildren()}
   if(!tiers.some(t=>t.id===fields.packageId.value&&n>=t.min&&n<=t.max)){price.textContent='Choose a package for the guest count.';return}
   if(requested?.occasion===fields.occasion.value&&requested.packageId===fields.packageId.value){
    const base=requested.items.reduce((s,r)=>s+r.qty*r.unitCents,0)
@@ -197,6 +207,9 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
   e.preventDefault();if(submitting)return
   if(!security){show('Complete the security check.');return}
   const data=new FormData(form), str=k=>String(data.get(k)||'').trim(), delivery=str('fulfillment')==='delivery'
+  // Guard against autofill or other edits that do not fire an input event.
+  if(delivery&&venuePin&&venuePinAddress!==str('venue'))
+   removePin('Address changed. Place a new pin if you want to mark this venue.')
   const cred=saved(sessionStorage,pendingKey)||newCredential()
   save(sessionStorage,pendingKey,cred)
   const button=form.querySelector('button[type=submit]');submitting=true;button.disabled=true
