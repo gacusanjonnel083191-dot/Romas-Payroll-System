@@ -32,14 +32,16 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
     const r=await call('event-track',credential)
     if(!alive)return
     const o=r.order
+    const labels={requested:'Waiting for Roma’s review',quoted:'Quote ready for review',closed:'Request closed',pending_confirmation:'Waiting for phone confirmation and acceptance',accepted:'Order accepted',preparing:'Preparing',ready:'Ready',out_for_delivery:'Out for delivery',completed:'Completed',cancelled:'Cancelled',declined:'Declined'}
     data.innerHTML=`<h2>${esc(occasionLabel(o.occasion))} · ${esc(o.event_date)}</h2>
      <p>${esc(o.guest_count)} guests · ${esc(o.fulfillment)} · ${o.design==='customized'?'Customized Design':'Regular Design'}</p>
-     <p><strong>${o.status==='quoted'?'Quote ready for review':o.status==='closed'?'Request closed':'Waiting for Roma’s review'}</strong></p>
+     <p><strong>${esc(labels[o.effective_status||o.status]||o.status)}</strong></p>
+     ${r.linkedOrder?`<p>Order: ${esc(r.linkedOrder.order_code)} · Payment: ${esc(r.linkedOrder.payment_status)}</p><p>${r.linkedOrder.pickup_location?`Pickup: ${esc(r.linkedOrder.pickup_location)}`:''} · ${esc(new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'}).format(new Date(r.linkedOrder.scheduled_at)))}</p>`:''}
      <p>Delivery: ${o.delivery_fee_cents==null?'Quote required':php(o.delivery_fee_cents)}</p>
      ${o.quote_total_cents==null?'':`<p>Base package: ${php(o.quote_base_cents)} · Design: ${php(o.quote_design_cents)} · Add-ons: ${php(o.quote_addon_cents)}</p><p><strong>Reviewed quote: ${php(o.quote_total_cents)}</strong></p><p>${esc(o.quote_details)}</p>`}
      <p><strong>Your special note:</strong> ${esc(o.customer_note||'None')}</p>
      <h3>Private order chat</h3><div aria-live="polite">${r.messages.map(m=>`<p><strong>${m.sender==='staff'?'Roma’s Donuts':'You'}:</strong> ${esc(m.body)}</p>`).join('')||'<p>No messages yet.</p>'}</div>
-     ${o.status==='closed'?'':`<form data-event-message><label>Reply <input name="message" maxlength="500" required></label> <button class="btn btn-primary" type="submit">Send</button></form>`}`
+     ${['closed','completed','cancelled','declined'].includes(o.effective_status||o.status)?'':`<form data-event-message><label>Reply <input name="message" maxlength="500" required></label> <button class="btn btn-primary" type="submit">Send</button></form>`}`
     const chat=data.querySelector('[data-event-message]')
     if(chat)chat.onsubmit=async e=>{
      e.preventDefault();const submit=chat.querySelector('button');if(submit.disabled)return;submit.disabled=true
@@ -142,4 +144,5 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
  if(initialCredential)tracker(initialCredential)
  return ()=>{alive=false;if(widget!=null)try{window.turnstile?.remove(widget)}catch{}}
 }
+
 

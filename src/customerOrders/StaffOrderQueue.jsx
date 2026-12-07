@@ -62,11 +62,11 @@ function Login({client, stagingPreview}) {
   </div></main>
 }
 
-export default function StaffOrderQueue({client: providedClient = null, serviceUrl = url, publishableKey = key, embedded = false, onOrdersChange, onPaymentRecorded, onForecastChanged}) {
+export default function StaffOrderQueue({client: providedClient = null, serviceUrl = url, publishableKey = key, embedded = false, onOrdersChange, onPaymentRecorded, onForecastChanged, orderKind = 'all', focusOrderId = null}) {
   const client = useMemo(() => providedClient || (url && key ? createClient(url, key, {
     auth: {persistSession:true, autoRefreshToken:true},
   }) : null), [providedClient])
-  const request = useCallback((action, payload) => callStaffOrdering(client, serviceUrl, publishableKey, action, payload), [client, serviceUrl, publishableKey])
+  const request = useCallback((action, payload) => callStaffOrdering(client, serviceUrl, publishableKey, action, action==='staff-list'?{...payload,orderKind}:payload), [client, serviceUrl, publishableKey,orderKind])
   const [session,setSession] = useState(null)
   const [accessLevel,setAccessLevel] = useState('view')
   const [orders,setOrders] = useState([])
@@ -84,7 +84,8 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   const [orderingEvents,setOrderingEvents] = useState([])
   const [deliveryOrigins,setDeliveryOrigins] = useState([])
   const [automaticDeliveryQuoteAvailable,setAutomaticDeliveryQuoteAvailable] = useState(false)
-  const [selectedId,setSelectedId] = useState('')
+  const [selectedId,setSelectedId] = useState(focusOrderId || '')
+  useEffect(()=>{if(focusOrderId)setSelectedId(focusOrderId)},[focusOrderId])
   const [detail,setDetail] = useState(null)
   const [detailRefresh,setDetailRefresh] = useState(0)
   const [message,setMessage] = useState('')
@@ -105,13 +106,13 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   const [loading,setLoading] = useState(false)
-  const visibleOrders = useMemo(()=>ordersForView(orders,queueView,voidedStatus),[orders,queueView,voidedStatus])
-  const visibleInvoices = useMemo(()=>retailInvoices.filter(invoice =>
-    `${invoice.invoice_number} ${invoice.customer_name}`.toLowerCase().includes(invoiceSearch.trim().toLowerCase())),[retailInvoices,invoiceSearch])
-  const selected = useMemo(()=>visibleOrders.find(order=>order.id===selectedId),[visibleOrders,selectedId])
+  const visibleOrders = useMemo(()=>focusOrderId?orders.filter(order=>order.id===focusOrderId):ordersForView(orders,queueView,voidedStatus),[orders,queueView,voidedStatus,focusOrderId])
+  const visibleInvoices = useMemo(()=>retailInvoices.filter(invoice => (!focusOrderId || invoice.order_id===focusOrderId) &&
+    `${invoice.invoice_number} ${invoice.customer_name}`.toLowerCase().includes(invoiceSearch.trim().toLowerCase())),[retailInvoices,invoiceSearch,focusOrderId])
+  const selected = useMemo(()=>visibleOrders.find(order=>order.id===(focusOrderId||selectedId)),[visibleOrders,selectedId,focusOrderId])
   const selectedDetail = selected && detail?.id===selected.id ? detail : null
   const routeOrderId = selectedDetail?.id
-  const routeEligible = selectedDetail?.fulfillment_type==='delivery' && selectedDetail?.status==='pending_confirmation'
+  const routeEligible = selectedDetail?.fulfillment_type==='delivery' && selectedDetail?.status==='pending_confirmation' && !selectedDetail?.event_preorder_id
   const voidEvent = finalStatusEvent(selectedDetail)
 
   function changeQueueView(view, status = 'all') {
@@ -151,15 +152,15 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       setDeliveryOrigins(result.deliveryOrigins || [])
       setAutomaticDeliveryQuoteAvailable(result.automaticDeliveryQuoteAvailable===true)
       setSelectedId(current=>{
-        const nextOrders = ordersForView(result.orders,queueView,voidedStatus)
-        return nextOrders.some(order=>order.id===current) ? current : ''
+        const nextOrders = focusOrderId?result.orders.filter(order=>order.id===focusOrderId):ordersForView(result.orders,queueView,voidedStatus)
+        return focusOrderId || (nextOrders.some(order=>order.id===current) ? current : '')
       })
       setDetail(null)
       setDetailRefresh(current=>current+1)
       setError('')
     } catch (failure) { setError(failure.message) }
     finally { setLoading(false) }
-  },[request,onOrdersChange,queueView,voidedStatus])
+  },[request,onOrdersChange,queueView,voidedStatus,focusOrderId])
 
   useEffect(()=>{
     if(!session)return undefined
@@ -400,7 +401,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
     <header><div><p className="staff-kicker">ROMA'S DONUTS · STAFF</p><h1>Customer orders</h1><p>{accessLevel==='full'?'Full access':'View only'}</p></div>
       <div className="staff-header-actions"><button onClick={()=>void refresh()} disabled={loading}>Refresh</button>
         {!embedded && <><a href="/">Main system</a><button onClick={()=>void client.auth.signOut()}>Sign out of main system</button></>}</div></header>
-    {orderingControl && <section className="staff-ordering-control" aria-label="Customer ordering availability">
+    {!focusOrderId && orderingControl && <section className="staff-ordering-control" aria-label="Customer ordering availability">
       <div><strong role="status">Customer ordering is {orderingControl.enabled?'OPEN':'CLOSED'}</strong>
         <p>{orderingControl.canOpen?'New customer requests follow the published pickup hours and 5 PM next-day cutoff. Delivery requests require a staff quote and customer confirmation.':'Opening is temporarily locked by the server.'}</p>
         {orderingEvents.length > 0 && <details><summary>Ordering change history</summary><ol>
@@ -440,7 +441,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
         </div>
       </div>}
     </section>
-    {canReviewRetailInvoices && pendingRetailInvoiceRemovals.length > 0 && <section className="staff-panel" aria-label="Retail invoice removal approvals">
+    {!focusOrderId && canReviewRetailInvoices && pendingRetailInvoiceRemovals.length > 0 && <section className="staff-panel" aria-label="Retail invoice removal approvals">
       <h2>Retail invoices awaiting owner approval ({pendingRetailInvoiceRemovals.length})</h2>
       <p className="staff-hint">Cancelled orders are already excluded from the production forecast. Approve removal to delete a clean unpaid invoice or void one with payment history. The invoice snapshot remains in the audit request.</p>
       {pendingRetailInvoiceRemovals.map(item=><div className="staff-row" key={item.id}>
@@ -455,7 +456,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
     <div className="staff-layout">
       <section className="staff-panel staff-list" aria-label="Order queue">
         <h2>Orders {loading && <small>Refreshing…</small>}</h2>
-        <nav className="staff-queue-tabs" aria-label="Order status views">
+        <nav hidden={Boolean(focusOrderId)} className="staff-queue-tabs" aria-label="Order status views">
           {ORDER_QUEUE_VIEWS.map(view=><button type="button" key={view.id} className={queueView===view.id?'active':''} aria-current={queueView===view.id?'page':undefined}
             onClick={()=>changeQueueView(view.id)}>{view.label} <span>{orderCounts[view.id] ?? ordersForView(orders,view.id).length}</span></button>)}
         </nav>
@@ -487,7 +488,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
             {detail.delivery_quoted_at
               ? <p className="staff-hint" role="status">Delivery quote: {detail.distance_km} road km from {detail.delivery_origin_location}; fee {money(detail.delivery_fee)}. Confirm the full {money(detail.total)} with the customer before accepting.</p>
               : <p className="staff-hint" role="status">Road distance and delivery fee have not been confirmed. This request cannot be accepted yet.</p>}
-            {detail.status==='pending_confirmation' && accessLevel==='full' && <form className="staff-payment" onSubmit={quoteDelivery}>
+            {detail.status==='pending_confirmation' && !detail.event_preorder_id && accessLevel==='full' && <form className="staff-payment" onSubmit={quoteDelivery}>
               <h3>Set delivery quote</h3>
               <p className="staff-hint">Verify the destination pin, then select the actual dispatch location. {automaticDeliveryQuoteAvailable?'Driving distance and the delivery fee are calculated automatically.':'Measure the road distance before entering it below.'} Rate: ₱80 for the first 3 km plus ₱10 for each additional started km. Saving a new quote clears any earlier phone confirmation.</p>
               <label>Dispatch location<select value={deliveryOrigin} onChange={event=>{setDeliveryRoute(null);setRouteError('');setRouteLoading(Boolean(event.target.value&&automaticDeliveryQuoteAvailable));setDeliveryOrigin(event.target.value)}} required>
@@ -579,3 +580,5 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
     </div>
   </main>
 }
+
+

@@ -1,3 +1,4 @@
+import {eventOrderLines} from './event-order-bridge.mjs'
 import {consumeRateLimit, normalizePhoneForLimit} from './rate-limit.mjs'
 import {verifyTurnstileToken} from './turnstile.mjs'
 import {roadRoute, validDeliveryPoint, deliveryFeeForDistance} from './delivery-routing.mjs'
@@ -5,7 +6,7 @@ import {cleanText, validPhone, DELIVERY_COVERAGE} from './rules.mjs'
 import {EVENT_OCCASIONS, EVENT_TIERS, EVENT_ADDONS, eventTierMatches, eventTiersForOccasion, eventOccasionLabel, lookupEventRecipe, eventMenuReference, eventPrice, eventCredentialsAreValid} from './event-preorder-policy.mjs'
 
 const TABLE='event_preorders', CHAT='event_preorder_messages'
-const PUBLIC='id,occasion,package_id,guest_count,event_date,event_time,design,fulfillment,venue,municipality,customer_note,add_ons,recipe_snapshot,reference_cents,delivery_fee_cents,road_km,dispatch_location,quote_base_cents,quote_design_cents,quote_addon_cents,quote_total_cents,quote_details,quoted_at,status,created_at'
+const PUBLIC='id,occasion,package_id,guest_count,event_date,event_time,design,fulfillment,venue,municipality,customer_note,add_ons,recipe_snapshot,reference_cents,delivery_fee_cents,road_km,dispatch_location,quote_base_cents,quote_design_cents,quote_addon_cents,quote_total_cents,quote_details,quoted_at,status,created_at,customer_order_id'
 const STAFF=PUBLIC+',customer_name,customer_phone,staff_note,reviewed_at,latitude,longitude'
 const MSG='id,sender,body,created_at'
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -69,15 +70,16 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
  const staff=!customer?await staffIdentity(admin,request):null
  if(!customer && !staff?.isOwner)return fail(403,'Event pre-order owner access is required.')
  if(action==='event-staff-badge'){
-  const [unreviewed,unread]=await Promise.all([
+  const [unreviewed,unread,active]=await Promise.all([
    admin.from(TABLE).select('id',{count:'exact',head:true}).is('reviewed_at',null).eq('status','requested'),
    admin.from(CHAT).select('id',{count:'exact',head:true}).eq('sender','customer').is('read_by_staff_at',null),
+   admin.from(TABLE).select('status,linked_order:customer_orders!event_preorders_customer_order_id_fkey(status)').neq('status','closed').limit(1001),
   ])
-  return unreviewed.error||unread.error?fail(503,'Could not refresh event alerts.'):ok({newCount:unreviewed.count||0,unreadCount:unread.count||0})
+  return unreviewed.error||unread.error||active.error||active.data?.length>1000?fail(503,'Could not refresh event alerts.'):ok({newCount:unreviewed.count||0,unreadCount:unread.count||0,activeCount:(active.data||[]).filter(o=>!['completed','cancelled','declined'].includes(o.linked_order?.status)).length})
  }
  if(action==='event-staff-list'){
   const [{data,error},origins]=await Promise.all([
-   admin.from(TABLE).select('id,customer_name,occasion,event_date,package_id,guest_count,status,reviewed_at,created_at').order('created_at',{ascending:false}).limit(75),
+   admin.from(TABLE).select('id,customer_name,occasion,event_date,package_id,guest_count,status,reviewed_at,created_at,customer_order_id,linked_order:customer_orders!event_preorders_customer_order_id_fkey(status)').order('created_at',{ascending:false}).limit(75),
    admin.from('customer_pickup_locations').select('name').eq('is_active',true).order('name'),
   ])
   return error||origins.error?fail(503,'Could not load event requests.'):ok({orders:data||[],origins:origins.data||[]})
@@ -96,15 +98,48 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
  }
  const {data:order,error}=await admin.from(TABLE).select(customer?PUBLIC:STAFF).eq('id',id).maybeSingle()
  if(error||!order)return fail(404,'Event request not found.')
+ let linked=null
+ if(order.customer_order_id){
+  const result=await admin.from('customer_orders').select('id,order_code,status,payment_status,total,scheduled_at,pickup_location,delivery_fee').eq('id',order.customer_order_id).maybeSingle()
+  if(result.error||!result.data)return fail(503,'The linked order is temporarily unavailable.')
+  linked=result.data
+ }
+ if(action==='event-staff-create-order'){
+  if(staff.accessLevel!=='full')return fail(403,'Full order-management access is required.')
+  if(order.customer_order_id)return ok({orderId:order.customer_order_id})
+  if(order.status!=='quoted'||body.expectedQuoteCents!==order.quote_total_cents)return fail(409,'Refresh and review the saved quote first.')
+  let items
+  try{items=eventOrderLines(order,body.extraItems||[])}catch(e){return fail(422,e.message)}
+  const latitude=body.latitude??order.latitude,longitude=body.longitude??order.longitude
+  if(order.fulfillment==='delivery'&&(!validDeliveryPoint(latitude,longitude)||typeof latitude!=='number'||typeof longitude!=='number'))return fail(422,'Confirm the delivery map pin.')
+  const {data,error}=await admin.rpc('event_create_customer_order',{
+   p_preorder_id:id,p_actor_admin_user_id:staff.id,p_expected_quote_cents:body.expectedQuoteCents,
+   p_pickup_location:cleanText(body.pickupLocation,120)||null,p_event_time:order.event_time||cleanText(body.time,8)||null,
+   p_latitude:latitude??null,p_longitude:longitude??null,p_landmark:cleanText(body.landmark,200),
+   p_items:items,
+  })
+  return error||!data?fail(409,'Order review could not be opened. Confirm pickup branch, date, time, delivery details and that ordering is open. Refresh before retrying.'):ok({orderId:data})
+ }
+ if(action==='event-staff-cancel'||action==='event-staff-decline'){
+  if(staff.accessLevel!=='full')return fail(403,'Full order-management access is required.')
+  if(linked)return fail(409,'Use the linked order controls for cancellation and refunds.')
+  const {data,error}=await admin.rpc('event_close_request',{
+   p_preorder_id:id,p_actor_admin_user_id:staff.id,p_expected_status:body.expectedStatus,
+   p_action:action==='event-staff-cancel'?'cancelled':'declined',p_note:cleanText(body.note,500),
+  })
+  return error||data!==true?fail(409,'Request changed or a reason is missing. Refresh and try again.'):ok()
+ }
  if(action==='event-track'||action==='event-staff-get'){
-  const messages=await admin.from(CHAT).select(MSG).eq('preorder_id',id).order('created_at',{ascending:false}).limit(150)
-  return messages.error?fail(503,'Could not load the order chat.'):ok({order,messages:(messages.data||[]).reverse()})
+  const messages=linked
+   ?await admin.from('customer_order_messages').select(MSG).eq('order_id',linked.id).order('created_at',{ascending:false}).limit(150)
+   :await admin.from(CHAT).select(MSG).eq('preorder_id',id).order('created_at',{ascending:false}).limit(150)
+  return messages.error?fail(503,'Could not load the order chat.'):ok({order:{...order,effective_status:linked?.status||order.status},linkedOrder:linked,messages:(messages.data||[]).reverse()})
  }
  if(action==='event-message'||action==='event-staff-message'){
   const message=cleanText(body.message,500)
-  if(!message||order.status==='closed')return fail(422,'Enter a message on an open request.')
-  const row=await admin.from(CHAT).insert({preorder_id:id,sender:customer?'customer':'staff',body:message,...(staff?{sender_admin_user_id:staff.id}:{})})
-  return row.error?fail(503,'Message could not be saved.'):ok()
+  if(!message||order.status==='closed'||['cancelled','declined','completed'].includes(linked?.status))return fail(422,'Enter a message on an open request.')
+  const row=await admin.rpc('event_send_message',{p_preorder_id:id,p_sender:customer?'customer':'staff',p_actor_admin_user_id:staff?.id||null,p_body:message})
+  return row.error||row.data!==true?fail(503,'Message could not be saved.'):ok()
  }
  if(action==='event-staff-review'){
   const stamp=new Date().toISOString()
@@ -155,4 +190,6 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
  }
  return fail(400,'Unknown event action.')
 }
+
+
 

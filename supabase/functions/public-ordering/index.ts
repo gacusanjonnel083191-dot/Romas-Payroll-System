@@ -13,7 +13,7 @@ import {
 
 const SUBMISSIONS_ALLOWED_BY_SERVER = Deno.env.get('PUBLIC_ORDERING_SUBMISSIONS_ENABLED') === 'true'
 const DELIVERY_ALLOWED_BY_SERVER = Deno.env.get('PUBLIC_ORDERING_DELIVERY_ENABLED') === 'true'
-const ORDER_FIELDS = 'id,order_code,customer_name,customer_phone,phone_verified_at,phone_verified_by,phone_verification_method,fulfillment_type,pickup_location,pickup_address_snapshot,delivery_municipality,delivery_address,delivery_landmark,delivery_latitude,delivery_longitude,delivery_origin_location,delivery_quoted_at,scheduled_at,packaging,notes,status,payment_status,paid_at,refunded_at,subtotal,delivery_fee,total,quote_basis,distance_km,created_at,updated_at'
+const ORDER_FIELDS = 'id,event_preorder_id,order_code,customer_name,customer_phone,phone_verified_at,phone_verified_by,phone_verification_method,fulfillment_type,pickup_location,pickup_address_snapshot,delivery_municipality,delivery_address,delivery_landmark,delivery_latitude,delivery_longitude,delivery_origin_location,delivery_quoted_at,scheduled_at,packaging,notes,status,payment_status,paid_at,refunded_at,subtotal,delivery_fee,total,quote_basis,distance_km,created_at,updated_at'
 const MAX_BODY_BYTES = 32_000
 const TURNSTILE_SITE_KEY = Deno.env.get('PUBLIC_ORDERING_TURNSTILE_SITE_KEY') || ''
 const TURNSTILE_SECRET_KEY = Deno.env.get('PUBLIC_ORDERING_TURNSTILE_SECRET_KEY') || ''
@@ -344,6 +344,12 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
   }
 
   if (action === 'staff-list') {
+    const orderKind = ['regular','event'].includes(body.orderKind) ? body.orderKind : 'all'
+    if(orderKind==='event'&&!staff.isOwner)return reply(403,{ok:false,message:'Event order owner access is required.'})
+    const scoped = (query: any) => orderKind==='regular'||!staff.isOwner ? query.is('event_preorder_id',null)
+      : orderKind==='event' ? query.not('event_preorder_id','is',null) : query
+    const invoiceScoped = (query: any) => orderKind==='regular'||!staff.isOwner ? query.is('customer_orders.event_preorder_id',null)
+      : orderKind==='event' ? query.not('customer_orders.event_preorder_id','is',null) : query
     const groups = {
       pending:['pending_confirmation'],
       processing:['accepted','preparing','ready','out_for_delivery'],
@@ -355,7 +361,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       {data:invoiceRemovals,error:removalsError},
       {data:retailInvoices,error:retailInvoicesError,count:retailInvoiceCount}] = await Promise.all([
       Promise.all(Object.entries(groups).map(async ([group,statuses]) => ({group,
-        result:await admin.from('customer_orders').select(ORDER_FIELDS,{count:'exact'})
+        result:await scoped(admin.from('customer_orders').select(ORDER_FIELDS,{count:'exact'}))
           .in('status',statuses).order('created_at',{ascending:false}).limit(100),
       }))),
       orderingControl(admin),
@@ -367,8 +373,8 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
           .select('id,order_id,invoice_number,requested_at,invoice_snapshot')
           .eq('status','pending').order('requested_at',{ascending:false}).limit(100)
         : Promise.resolve({data:[],error:null}),
-      admin.from('customer_order_retail_invoices')
-        .select('id,order_id,invoice_number,status,customer_name,scheduled_at,fulfillment_type,total,issued_at', {count:'exact'})
+      invoiceScoped(admin.from('customer_order_retail_invoices')
+        .select('id,order_id,invoice_number,status,customer_name,scheduled_at,fulfillment_type,total,issued_at,customer_orders!inner(event_preorder_id)', {count:'exact'}))
         .eq('status','active').order('issued_at',{ascending:false}).limit(100),
     ])
     const unavailable = groupResults.some(({result}) => result.error)
@@ -403,6 +409,9 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       : reply(200,{ok:true,...data})
   }
   if (!validRequestId(orderId)) return reply(400, {ok:false, message:'Invalid order ID.'})
+  const orderScope = await admin.from('customer_orders').select('event_preorder_id').eq('id',orderId).maybeSingle()
+  if(orderScope.error)return reply(503,{ok:false,message:'Order access could not be checked.'})
+  if(orderScope.data?.event_preorder_id&&!staff.isOwner)return reply(403,{ok:false,message:'Event order owner access is required.'})
   if (action === 'staff-get') {
     const detail = await orderDetail(admin, orderId, true)
     return detail ? reply(200, {ok:true, order:detail}) : reply(404, {ok:false, message:'Order not found.'})
@@ -416,6 +425,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       : reply(200, {ok:true})
   }
   if (action === 'staff-delivery-route' || action === 'staff-delivery-quote') {
+    if(orderScope.data?.event_preorder_id)return reply(409,{ok:false,message:'The owner-reviewed event delivery quote is locked. Review its event request before creating a replacement order.'})
     const origin = cleanText(body.originLocation, 120)
     if (!origin) return reply(422,{ok:false,message:'Choose a dispatch location.'})
     const apiKey = Deno.env.get('OPENROUTESERVICE_API_KEY') || ''
@@ -527,4 +537,6 @@ Deno.serve(async request => {
   try { return await handle(admin, request, body, key) }
   catch { return response(origin, 503, {ok:false, message:'Ordering is temporarily unavailable.'}) }
 })
+
+
 

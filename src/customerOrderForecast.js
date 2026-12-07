@@ -11,11 +11,11 @@ const NAMED_VARIANTS = {
   'strawberry-pops':'Strawberry Pops', 'taro-pops':'Taro Pops',
   'bavarian-bites':'Bavarian Bites', 'bavarian-pops':'Bavarian Pops',
   'choco-balls':'Choco Balls', 'choco-lollisticks':'Choco Lollisticks',
-  'giant-donut':'Giant Donut', shells:'Shells',
+  'giant-donut':'Giant Donut', shells:'Shells', rings:'Rings', 'glazed-circlets':'Glazed Circlets', 'm-puff':'M-Puff', biscoreo:'Biscoreo',
 }
 
 export function productionVariantForProduct(productId) {
-  const id = String(productId || '').trim()
+  const id = String(productId || '').trim().replace(/^event-(?:extra-)?/,'')
   if (id === 'assorted-rings-6' || id === 'assorted-rings-12') return 'Rings'
   if (id === 'assorted-circlets-12' || id === 'assorted-circlets-20') return 'Glazed Circlets'
   if (RING_IDS.has(id)) return 'Rings'
@@ -51,6 +51,17 @@ export function summarizeAcceptedOnlineOrders(payload, requestedDate) {
     if (itemKeys.has(itemKey)) throw new Error('Online forecast contains a duplicate item snapshot.')
     itemKeys.add(itemKey)
     ordersWithItems.add(item.order_id)
+    if (['event-service-design','event-service-addons'].includes(item.product_id) && item.pieces_per_unit===0 && item.quantity===1) continue
+    const eventBox = /^event-(?:extra-)?christmas-donuts-(6|12)-piece-box$/.exec(item.product_id)
+    if(eventBox){
+      const boxes=Number(item.quantity)*Number(item.pieces_per_unit)
+      if(!Number.isSafeInteger(boxes)||boxes<1)throw new Error('Invalid event box quantities.')
+      const shellPieces=boxes*(eventBox[1]==='6'?3:5),ringPieces=boxes*(eventBox[1]==='6'?3:7)
+      piecesByVariant.set('Shells',(piecesByVariant.get('Shells')||0)+shellPieces)
+      piecesByVariant.set('Rings',(piecesByVariant.get('Rings')||0)+ringPieces)
+      totalPieces+=shellPieces+ringPieces
+      continue
+    }
     const variant = productionVariantForProduct(item.product_id)
     const quantity = Number(item.quantity)
     const piecesPerUnit = Number(item.pieces_per_unit)
@@ -68,3 +79,4 @@ export function summarizeAcceptedOnlineOrders(payload, requestedDate) {
   if (ordersWithItems.size !== orderIds.size) throw new Error('An accepted online order has no item snapshots.')
   return {orderCount:orderIds.size, totalPieces, piecesByVariant:Object.fromEntries(piecesByVariant), unallocatedPiecesByVariant:Object.fromEntries(unallocatedPiecesByVariant)}
 }
+

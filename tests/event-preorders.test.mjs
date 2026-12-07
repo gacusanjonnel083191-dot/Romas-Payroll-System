@@ -138,12 +138,14 @@ test('owner must confirm a price and the verified delivery snapshot before savin
  assert.equal(Object.hasOwn(update,'payment_status'),false)
 })
 
-test('feature stays separate from the regular checkout and uses only an owner-only main navigation slot',()=>{
+test('event orders share Customer Orders navigation while retaining owner-only access',()=>{
  const app=read('src/App.jsx'),ui=read('src/EventPreOrders.jsx'),publicApp=read('customer-ordering-preview/main.js')
- assert.match(app,/key:'eventPreOrders'[\s\S]{0,180}roles:\['owner'\]/)
+ assert.match(app,/key:'customerOrders',label:`Regular Orders/)
+ assert.match(app,/EVENT_PREORDERS_ENABLED && canManageEventPreOrders\?\[\{key:'eventPreOrders'/)
  assert.match(app,/activeTab==='eventPreOrders' && canManageEventPreOrders/)
  assert.match(ui,/event-staff-chat-read/)
  assert.match(publicApp,/LIVE_ORDERING&&EVENT_PREORDERS_UI/)
  assert.match(publicApp,/data-nav="events"/)
 })
+
 
