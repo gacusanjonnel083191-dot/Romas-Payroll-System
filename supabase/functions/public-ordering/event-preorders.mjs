@@ -85,7 +85,7 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
  const id=String(body.orderId||'')
  if(!UUID.test(id))return fail(422,'Choose an event request.')
  if(customer){
-  const bad=await limit(action==='event-track'?'track':'message-ip',ip,action==='event-track'?120:25,3600);if(bad)return bad
+  const bad=await limit(action==='event-track'?'track':'message-ip',ip,action==='event-track'?100:25,3600);if(bad)return bad
   const token=String(body.accessToken||'')
   if(!eventCredentialsAreValid(id,token))return fail(404,'This private request was not found.')
   const {data}=await admin.from(TABLE).select('token_hash').eq('id',id).maybeSingle()

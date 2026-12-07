@@ -94,6 +94,13 @@ test('request tokens protect notes and chat; public selection omits staff notes 
  assert.equal(good.order.customer_note,'Greeting')
  assert.doesNotMatch(touched[1][1],/staff_note|customer_phone|token_hash/)
 })
+test('event tracking respects the existing database rate-limit ceiling',async()=>{
+ let requestedLimit
+ const admin={rpc:async(name,args)=>{requestedLimit=args.p_limit;return args.p_limit<=100?{data:true,error:null}:{data:null,error:{message:'Invalid rate limit parameters'}}},from:()=>({select:fields=>({eq:()=>({maybeSingle:async()=>({data:fields==='token_hash'?{token_hash:'hash'}:{id:ID}}),order:()=>({limit:async()=>({data:[]})})})})})}
+ const result=await handleEventPreorders({...baseCtx,admin,body:{action:'event-track',orderId:ID,accessToken:TOKEN}})
+ assert.equal(result.status,200)
+ assert.equal(requestedLimit,100)
+})
 test('migration is repeatable; public roles cannot read either event table; quote integrity enforced',async()=>{
  const db=new PGlite()
  try{
@@ -139,3 +146,4 @@ test('feature stays separate from the regular checkout and uses only an owner-on
  assert.match(publicApp,/LIVE_ORDERING&&EVENT_PREORDERS_UI/)
  assert.match(publicApp,/data-nav="events"/)
 })
+
