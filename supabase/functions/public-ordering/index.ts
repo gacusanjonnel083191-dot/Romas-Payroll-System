@@ -141,9 +141,10 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
 
   if (action.startsWith('event-')) return handleEventPreorders({
     admin, request, body:{...body,action}, reply, rateSecret, staffIdentity, sha256,
-    // Activated for the approved event-package release; an explicit false pauses intake.
-    enabled:Deno.env.get('EVENT_PREORDERS_ENABLED') !== 'false',
-    siteKey:TURNSTILE_SITE_KEY, secretKey:TURNSTILE_SECRET_KEY, apiKey:Deno.env.get('OPENROUTESERVICE_API_KEY') || '',
+    enabled:Deno.env.get('EVENT_PREORDERS_ENABLED') === 'true',
+    siteKey:Deno.env.get('EVENT_PREORDERS_TURNSTILE_SITE_KEY') || TURNSTILE_SITE_KEY,
+    secretKey:Deno.env.get('EVENT_PREORDERS_TURNSTILE_SECRET_KEY') || TURNSTILE_SECRET_KEY,
+    apiKey:Deno.env.get('OPENROUTESERVICE_API_KEY') || '',
   })
 
   if (action === 'config') {
