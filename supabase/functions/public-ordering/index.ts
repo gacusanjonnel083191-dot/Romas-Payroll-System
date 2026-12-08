@@ -5,6 +5,7 @@ import {consumeRateLimit, normalizePhoneForLimit} from './rate-limit.mjs'
 import {verifyTurnstileToken} from './turnstile.mjs'
 import {canPerformStaffAction} from './staff-access.mjs'
 import {handleEventPreorders} from './event-preorders.mjs'
+import {nextManilaDayStart} from './queue-calendar.mjs'
 import {addressSuggestions, reverseAddress, roadRoute, validDeliveryPoint} from './delivery-routing.mjs'
 import {
   cleanText, DELIVERY_COVERAGE, isOrderDateAllowed, isSundayPreorderTooLate, pricedItems, PICKUP_HOURS, validatePickupSchedule, validateSchedule, validAccessToken,
@@ -353,17 +354,21 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     const groups = {
       pending:['pending_confirmation'],
       processing:['accepted','preparing','ready','out_for_delivery'],
+      reservations:['accepted'],
       completed:['completed'],
       cancelled:['cancelled'],
       declined:['declined'],
     }
+    const nextDay=nextManilaDayStart()
     const [groupResults, control, {data:events, error:eventsError}, {data:origins, error:originsError},
       {data:invoiceRemovals,error:removalsError},
       {data:retailInvoices,error:retailInvoicesError,count:retailInvoiceCount}] = await Promise.all([
-      Promise.all(Object.entries(groups).map(async ([group,statuses]) => ({group,
-        result:await scoped(admin.from('customer_orders').select(ORDER_FIELDS,{count:'exact'}))
-          .in('status',statuses).order('created_at',{ascending:false}).limit(100),
-      }))),
+      Promise.all(Object.entries(groups).map(async ([group,statuses]) => {
+        let query=scoped(admin.from('customer_orders').select(ORDER_FIELDS,{count:'exact'})).in('status',statuses)
+        if(group==='reservations')query=query.gte('scheduled_at',nextDay).order('scheduled_at',{ascending:true})
+        else if(group==='processing')query=query.or(`status.neq.accepted,scheduled_at.lt.${nextDay}`)
+        return {group,result:await query.order('created_at',{ascending:false}).limit(100)}
+      })),
       orderingControl(admin),
       admin.from('customer_ordering_control_events')
         .select('id,actor_name,old_enabled,new_enabled,created_at').order('id', {ascending:false}).limit(10),

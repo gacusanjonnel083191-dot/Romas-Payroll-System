@@ -5,6 +5,7 @@ import { callStaffOrdering } from './customerOrders/staffApi.mjs'
 import './evPreorders.css'
 import StaffOrderQueue from './customerOrders/StaffOrderQueue.jsx'
 import EventOrderActions from './EventOrderActions.jsx'
+import {EVENT_QUEUE_VIEWS,eventQueueStatus,orderQueueView,ordersForView} from './customerOrders/orderQueueViews.mjs'
 
 const closedStatuses = new Set(['closed'])
 const php = value => value == null ? 'Quote required' : new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP'}).format(value/100)
@@ -15,7 +16,7 @@ function cents(value) {
 }
 const dateTime = value => value ? new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : ''
 const tierLabel = (id, occasion) => { const t=eventTiersForOccasion(occasion).find(x=>x.id===id); return t?`Package ${t.number} · ${t.min}–${t.max} guests`:id }
-const labels = {requested:'Awaiting review / quote',quoted:'Quote ready',closed:'Closed',pending_confirmation:'Needs confirmation',accepted:'Accepted',preparing:'Preparing',ready:'Ready',out_for_delivery:'Out for delivery',completed:'Completed',cancelled:'Cancelled',declined:'Declined'}
+const labels = {requested:'Awaiting review / quote',quoted:'Quote ready',closed:'Closed',pending_confirmation:'Needs confirmation',accepted:'Accepted',preparing:'Preparing',ready:'Ready',out_for_delivery:'Out for delivery',completed:'Completed',cancelled:'Cancelled',declined:'Declined',voided:'Voided'}
 
 function QuoteTotals({price, base, design, extras, delivery, final=false}) {
  return <dl className="evpo-totals">
@@ -84,6 +85,7 @@ function Planner() {
 
 export default function EventPreOrders({client,serviceUrl,publishableKey, enabled, onAlertsChange, onForecastChanged, onPaymentRecorded}) {
  const [view,setView]=useState(enabled?'inbox':'planner')
+ const [queueView,setQueueView]=useState('pending')
  const [orders,setOrders]=useState([]),[origins,setOrigins]=useState([]),[detail,setDetail]=useState(null)
  const [selectedId,setSelectedId]=useState(null),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false)
  const [error,setError]=useState(''),[notice,setNotice]=useState('')
@@ -98,7 +100,7 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
  const load=useCallback(async id=>{
   const token=++loadGeneration.current
   const r=await call('event-staff-get',{orderId:id})
-  if(token===loadGeneration.current&&selected.current===id)setDetail(r)
+  if(token===loadGeneration.current&&selected.current===id){setDetail(r);return r}
  },[call])
  useEffect(()=>{
   if(!enabled||view!=='inbox')return undefined
@@ -133,13 +135,38 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
   setError('');setNotice('');actionBusy.current=true;setBusy(true)
   try {
    const result=await call(action,{orderId:id,...payload})
-   if(selected.current===id){onSuccess?.(result);setNotice(done);await load(id)}
+   if(selected.current===id){
+    onSuccess?.(result);setNotice(done);const latest=await load(id)
+    if(action==='event-staff-cancel')setQueueView('cancelled')
+    else if(action==='event-staff-decline')setQueueView('voided')
+    else if(action==='event-staff-accept'&&latest){
+     const next=orderQueueView({...latest.order,linked_order:latest.linkedOrder},{event:true})
+     if(next)setQueueView(next)
+    }
+   }
    await list()
    void onAlertsChange?.()
   } catch(e){setError(e.message)}
   finally{actionBusy.current=false;setBusy(false)}
  }
  const order=detail?.order
+ const bucketOrder=order?{...order,linked_order:detail.linkedOrder}:null
+ const visibleOrders=ordersForView(orders,queueView,{event:true})
+ const activeOrder=bucketOrder && orderQueueView(bucketOrder,{event:true})===queueView ? order : null
+ function chooseView(next){
+  selected.current=null;++loadGeneration.current;setSelectedId(null);setDetail(null)
+  setLoading(false);setNotice('');setQueueView(next)
+ }
+ function linkedChange(){
+  onForecastChanged?.()
+  const id=selected.current
+  void (async()=>{
+   try{
+    if(id){const latest=await load(id);const next=latest&&orderQueueView({...latest.order,linked_order:latest.linkedOrder},{event:true});if(next)setQueueView(next)}
+    await list()
+   }catch(e){setError(e.message)}
+  })()
+ }
  const refresh=async()=>{setError('');try{await list();if(selected.current)await load(selected.current);void onAlertsChange?.()}catch(e){setError(e.message)}}
  const noPin=order?.latitude==null||order?.longitude==null
  return <section className="evpo" aria-label="Events Pre-Orders">
@@ -153,17 +180,23 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
    {error&&<p className="evpo-error" role="alert">{error}</p>}{notice&&<p className="evpo-notice" role="status">{notice}</p>}
    <div className="evpo-layout">
     <aside className="evpo-card evpo-inbox">
-     <div className="evpo-between"><h3>Recent requests</h3><button type="button" className="evpo-secondary" onClick={()=>void refresh()} disabled={busy}>Refresh</button></div>
-     {orders.length?orders.map(o=><button type="button" key={o.id} className="evpo-request" aria-pressed={o.id===selectedId} onClick={()=>void choose(o.id)} disabled={busy}>
-      <strong>{o.customer_name}</strong><span>{eventOccasionLabel(o.occasion)} · {o.event_date}</span><small>{o.guest_count} guests · {labels[o.linked_order?.status||o.status]||o.status}</small>
+     <div className="evpo-between"><h3>Event order queue</h3><button type="button" className="evpo-secondary" onClick={()=>void refresh()} disabled={busy}>Refresh</button></div>
+     <nav className="evpo-queue-tabs" aria-label="Event order status views">
+      {EVENT_QUEUE_VIEWS.filter(tab=>tab.id!=='closed'||queueView==='closed'||ordersForView(orders,'closed',{event:true}).length>0).map(tab=>
+       <button key={tab.id} type="button" aria-pressed={queueView===tab.id} disabled={busy}
+        onClick={()=>chooseView(tab.id)}>{tab.label} ({ordersForView(orders,tab.id,{event:true}).length})</button>)}
+     </nav>
+     {orders.length===75&&<p className="evpo-muted">Showing the latest 75 event requests.</p>}
+     {visibleOrders.length?visibleOrders.map(o=><button type="button" key={o.id} className="evpo-request" aria-pressed={o.id===selectedId} onClick={()=>void choose(o.id)} disabled={busy}>
+      <strong>{o.customer_name}</strong><span>{eventOccasionLabel(o.occasion)} · {o.event_date}</span><small>{o.guest_count} guests · {labels[eventQueueStatus(o)]||eventQueueStatus(o)}</small>
       {!o.reviewed_at&&o.status==='requested'&&<span className="evpo-tag">New request</span>}
-     </button>):<p className="evpo-muted">No requests loaded.</p>}
+     </button>):<p className="evpo-muted">No event orders in this view.</p>}
     </aside>
     <div className="evpo-detail">
-     {loading?<p role="status" className="evpo-card">Loading request…</p>:!order?<p className="evpo-card">Select a request to see its quote and chat.</p>:<>
+     {loading?<p role="status" className="evpo-card">Loading request…</p>:!activeOrder?<p className="evpo-card">Select an order in this view to see its details and chat.</p>:<>
       <section className="evpo-card"><div className="evpo-between"><h3>{order.customer_name} · {eventOccasionLabel(order.occasion)}</h3><button type="button" className="evpo-secondary" disabled={busy} onClick={()=>void run('event-staff-review',{},'Request marked as reviewed.')}>Mark reviewed</button></div>
        <p>{order.customer_phone} · {order.event_date}{order.event_time?` at ${String(order.event_time).slice(0,5)}`:''} PHT · {order.guest_count} guests</p>
-       <p>{tierLabel(order.package_id,order.occasion)} · {order.design==='customized'?'Customized Design':'Regular Design'} · {labels[order.effective_status||order.status]||order.status}</p>
+       <p>{tierLabel(order.package_id,order.occasion)} · {order.design==='customized'?'Customized Design':'Regular Design'} · {labels[eventQueueStatus(bucketOrder)]||eventQueueStatus(bucketOrder)}</p>
        <p><strong>Fulfillment:</strong> {order.fulfillment==='delivery'?`Delivery · ${order.venue}, ${order.municipality}`:'Pickup'}</p>
        {order.fulfillment==='delivery'&&!noPin&&<p><a href={`https://www.openstreetmap.org/?mlat=${Number(order.latitude)}&mlon=${Number(order.longitude)}#map=16/${Number(order.latitude)}/${Number(order.longitude)}`} target="_blank" rel="noreferrer">Check customer’s venue pin</a></p>}
        <p><strong>Customer note:</strong> {order.customer_note||'None'}</p>
@@ -175,7 +208,7 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
       <section className="evpo-card"><h3>Staff-only note</h3><p className="evpo-muted">Internal note, not shown to the customer.</p>
        <form onSubmit={e=>{e.preventDefault();void run('event-staff-note',{note:staffNote},'Staff note saved.')}}><label>Internal note<textarea rows="3" maxLength={700} value={staffNote} onChange={e=>setStaffNote(e.target.value)}/></label><button type="submit" disabled={busy}>Save staff note</button></form>
       </section>
-      {order.customer_order_id&&<div className="customer-order-module"><StaffOrderQueue key={order.customer_order_id} client={client} serviceUrl={serviceUrl} publishableKey={publishableKey} embedded orderKind="event" focusOrderId={order.customer_order_id} onOrdersChange={onAlertsChange} onForecastChanged={()=>{onForecastChanged?.();void refresh()}} onPaymentRecorded={onPaymentRecorded}/></div>}
+      {order.customer_order_id&&<div className="customer-order-module"><StaffOrderQueue key={order.customer_order_id} client={client} serviceUrl={serviceUrl} publishableKey={publishableKey} embedded orderKind="event" focusOrderId={order.customer_order_id} onOrdersChange={onAlertsChange} onForecastChanged={linkedChange} onPaymentRecorded={onPaymentRecorded}/></div>}
       {!order.customer_order_id&&<section className="evpo-card"><div className="evpo-between"><h3>Private order chat</h3><button type="button" className="evpo-secondary" disabled={busy} onClick={()=>void run('event-staff-chat-read',{},'Chat marked as read.')}>Mark chat read</button></div>
        <div className="evpo-messages" aria-live="polite">{detail.messages?.length?detail.messages.map(m=><p key={m.id}><strong>{m.sender==='staff'?'Roma’s Donuts':'Customer'}</strong> <small>{dateTime(m.created_at)}</small><br/>{m.body}</p>):<p>No messages yet.</p>}</div>
        {!closedStatuses.has(order.status)&&<form onSubmit={e=>{e.preventDefault();if(chat.trim())void run('event-staff-message',{message:chat.trim()},'Reply sent.',()=>setChat(''))}}>

@@ -1,19 +1,40 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {ordersForView, finalStatusEvent} from '../src/customerOrders/orderQueueViews.mjs'
+import {ordersForView, orderQueueView, eventQueueStatus, finalStatusEvent} from '../src/customerOrders/orderQueueViews.mjs'
+import {nextManilaDayStart} from '../supabase/functions/public-ordering/queue-calendar.mjs'
 
-test('cancelled and declined orders stay out of active work and can be viewed separately', () => {
-  const orders = ['pending_confirmation','accepted','preparing','ready','out_for_delivery','completed','cancelled','declined']
-    .map((status,index) => ({id:index,status}))
-  assert.deepEqual(ordersForView(orders,'pending').map(order=>order.status),['pending_confirmation'])
-  assert.deepEqual(ordersForView(orders,'processing').map(order=>order.status),
-    ['accepted','preparing','ready','out_for_delivery'])
-  assert.deepEqual(ordersForView(orders,'completed').map(order=>order.status),['completed'])
-  assert.deepEqual(ordersForView(orders,'voided').map(order=>order.status),['cancelled','declined'])
-  assert.deepEqual(ordersForView(orders,'voided','cancelled').map(order=>order.status),['cancelled'])
-  assert.deepEqual(ordersForView(orders,'voided','declined').map(order=>order.status),['declined'])
+const now=Date.parse('2026-12-08T09:00:00+08:00')
+const today='2026-12-08T18:00:00+08:00', tomorrow='2026-12-09T09:00:00+08:00'
+test('regular statuses are exclusive, and priority work is not hidden in reservations', () => {
+ const cases=[
+  ['pending_confirmation',tomorrow,'pending'],['accepted',today,'processing'],['accepted',tomorrow,'reservations'],
+  ['preparing',tomorrow,'processing'],['ready',today,'processing'],['out_for_delivery',today,'processing'],
+  ['completed',tomorrow,'completed'],['cancelled',tomorrow,'cancelled'],['declined',tomorrow,'voided'],['voided',today,'voided'],
+ ]
+ const orders=cases.map(([status,scheduled_at],id)=>({id,status,scheduled_at}))
+ for(const [id,[,,view]] of cases.entries())assert.equal(orderQueueView(orders[id],{now}),view)
+ assert.deepEqual(ordersForView(orders,'cancelled',{now}).map(x=>x.id),[7])
+ assert.deepEqual(ordersForView(orders,'voided',{now}).map(x=>x.id),[8,9])
 })
-
+test('reservations roll into ongoing at Manila midnight and list nearest dates first',()=>{
+ const early={status:'accepted',scheduled_at:'2026-12-08T16:00:00Z'}
+ const late={status:'accepted',scheduled_at:'2026-12-10T09:00:00+08:00'}
+ assert.equal(nextManilaDayStart(now),'2026-12-08T16:00:00.000Z')
+ assert.deepEqual(ordersForView([late,early],'reservations',{now}),[early,late])
+ assert.equal(orderQueueView(early,{now:Date.parse('2026-12-08T16:00:00Z')}),'processing')
+})
+test('event closure provenance distinguishes Cancelled from Declined, including linked and legacy records',()=>{
+ const ctx={event:true,now}
+ const cancelled={status:'closed',closed_action:'cancelled',event_date:'2026-12-30'}
+ assert.equal(eventQueueStatus(cancelled),'cancelled')
+ assert.equal(orderQueueView(cancelled,ctx),'cancelled')
+ assert.equal(orderQueueView({...cancelled,closed_action:'declined'},ctx),'voided')
+ assert.equal(orderQueueView({...cancelled,closed_action:null},ctx),'closed')
+ assert.equal(orderQueueView({status:'quoted',event_date:'2026-12-30'},ctx),'pending')
+ assert.equal(orderQueueView({status:'quoted',event_date:'2026-12-30',linked_order:{status:'cancelled'}},ctx),'cancelled')
+ assert.equal(orderQueueView({status:'quoted',event_date:'2026-12-30',linked_order:{status:'accepted',scheduled_at:today}},ctx),'processing')
+ assert.equal(orderQueueView({status:'quoted',event_date:'2026-12-30',linked_order:{status:'accepted',scheduled_at:tomorrow}},ctx),'reservations')
+})
 test('final void event identifies the staff action even after other audit events', () => {
   const order = {status:'cancelled',events:[
     {new_status:'accepted',actor_name:'Sheryl'},

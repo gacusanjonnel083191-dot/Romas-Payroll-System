@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useMemo, useState} from 'react'
 import {createClient} from '@supabase/supabase-js'
 import {callStaffOrdering} from './staffApi.mjs'
-import {ORDER_QUEUE_VIEWS, ordersForView, finalStatusEvent} from './orderQueueViews.mjs'
+import {ORDER_QUEUE_VIEWS, ordersForView, orderQueueView, finalStatusEvent} from './orderQueueViews.mjs'
 import {downloadRetailInvoiceWord} from './retailInvoiceWord.mjs'
 import {customerRetailInvoiceHtml} from '../../customer-ordering-preview/customer-invoice.mjs'
 
@@ -71,7 +71,6 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   const [accessLevel,setAccessLevel] = useState('view')
   const [orders,setOrders] = useState([])
   const [queueView,setQueueView] = useState('pending')
-  const [voidedStatus,setVoidedStatus] = useState('all')
   const [orderCounts,setOrderCounts] = useState({})
   const [retailInvoices,setRetailInvoices] = useState([])
   const [retailInvoiceCount,setRetailInvoiceCount] = useState(0)
@@ -106,7 +105,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   const [loading,setLoading] = useState(false)
-  const visibleOrders = useMemo(()=>focusOrderId?orders.filter(order=>order.id===focusOrderId):ordersForView(orders,queueView,voidedStatus),[orders,queueView,voidedStatus,focusOrderId])
+  const visibleOrders = useMemo(()=>focusOrderId?orders.filter(order=>order.id===focusOrderId):ordersForView(orders,queueView),[orders,queueView,focusOrderId])
   const visibleInvoices = useMemo(()=>retailInvoices.filter(invoice => (!focusOrderId || invoice.order_id===focusOrderId) &&
     `${invoice.invoice_number} ${invoice.customer_name}`.toLowerCase().includes(invoiceSearch.trim().toLowerCase())),[retailInvoices,invoiceSearch,focusOrderId])
   const selected = useMemo(()=>visibleOrders.find(order=>order.id===(focusOrderId||selectedId)),[visibleOrders,selectedId,focusOrderId])
@@ -115,9 +114,8 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   const routeEligible = selectedDetail?.fulfillment_type==='delivery' && selectedDetail?.status==='pending_confirmation' && !selectedDetail?.event_preorder_id
   const voidEvent = finalStatusEvent(selectedDetail)
 
-  function changeQueueView(view, status = 'all') {
+  function changeQueueView(view) {
     setQueueView(view)
-    setVoidedStatus(status)
     setSelectedId('')
     setDetail(null)
   }
@@ -152,7 +150,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       setDeliveryOrigins(result.deliveryOrigins || [])
       setAutomaticDeliveryQuoteAvailable(result.automaticDeliveryQuoteAvailable===true)
       setSelectedId(current=>{
-        const nextOrders = focusOrderId?result.orders.filter(order=>order.id===focusOrderId):ordersForView(result.orders,queueView,voidedStatus)
+        const nextOrders = focusOrderId?result.orders.filter(order=>order.id===focusOrderId):ordersForView(result.orders,queueView)
         return focusOrderId || (nextOrders.some(order=>order.id===current) ? current : '')
       })
       setDetail(null)
@@ -160,7 +158,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       setError('')
     } catch (failure) { setError(failure.message) }
     finally { setLoading(false) }
-  },[request,onOrdersChange,queueView,voidedStatus,focusOrderId])
+  },[request,onOrdersChange,queueView,focusOrderId])
 
   useEffect(()=>{
     if(!session)return undefined
@@ -250,6 +248,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       })
       onForecastChanged?.()
       setStatusNote('')
+      if(!focusOrderId&&['cancelled','declined'].includes(status))changeQueueView(orderQueueView({...detail,status}))
       await refresh()
       const result = await request('staff-get',{orderId:detail.id})
       setDetail(result.order)
@@ -374,6 +373,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       })
       onForecastChanged?.()
       setRefundReference('');setRefundReason('');setRefundConfirmed(false)
+      if(!focusOrderId)changeQueueView('cancelled')
       await refresh()
     } catch(failure){setError(failure.message)}
     finally{setBusy(false)}
@@ -458,15 +458,11 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
         <h2>Orders {loading && <small>Refreshing…</small>}</h2>
         <nav hidden={Boolean(focusOrderId)} className="staff-queue-tabs" aria-label="Order status views">
           {ORDER_QUEUE_VIEWS.map(view=><button type="button" key={view.id} className={queueView===view.id?'active':''} aria-current={queueView===view.id?'page':undefined}
-            onClick={()=>changeQueueView(view.id)}>{view.label} <span>{orderCounts[view.id] ?? ordersForView(orders,view.id).length}</span></button>)}
+            onClick={()=>changeQueueView(view.id)}>{view.label} <span>{(view.id==='voided'?orderCounts.declined:view.id==='processing'&&orderCounts.reservations==null?null:orderCounts[view.id]) ?? ordersForView(orders,view.id).length}</span></button>)}
         </nav>
-        {queueView==='voided' && <div className="staff-voided-tabs" role="group" aria-label="Voided order type">
-          {['all','cancelled','declined'].map(status=><button type="button" key={status} className={voidedStatus===status?'active':''} aria-pressed={voidedStatus===status}
-            onClick={()=>changeQueueView('voided',status)}>{status==='all'?'All voided':status==='cancelled'?'Cancelled':'Declined'}</button>)}
-        </div>}
+        {queueView==='voided' && <p className="staff-hint">Declined or voided orders. Invoice voids are tracked separately.</p>}
         {visibleOrders.length===0 && <p>No orders in this view.</p>}
-        {queueView!=='voided' && orderCounts[queueView] > visibleOrders.length && <p className="staff-hint">Showing the latest {visibleOrders.length} of {orderCounts[queueView]} orders in this view.</p>}
-        {queueView==='voided' && (orderCounts[voidedStatus] ?? orderCounts.voided) > visibleOrders.length && <p className="staff-hint">Showing the latest {visibleOrders.length} of {orderCounts[voidedStatus] ?? orderCounts.voided} voided orders.</p>}
+        {(queueView==='voided'?orderCounts.declined:orderCounts[queueView]) > visibleOrders.length && <p className="staff-hint">Showing {visibleOrders.length} of {queueView==='voided'?orderCounts.declined:orderCounts[queueView]} orders in this view.</p>}
         {visibleOrders.map(order=><button className={selectedId===order.id?'selected':''} key={order.id} onClick={()=>{setDetail(null);setPhoneCallConfirmed(false);setDeliveryOrigin('');setDeliveryRoute(null);setRoadKm('');setRouteError('');setPaymentConfirmed(false);setPaymentReference('');setRefundConfirmed(false);setRefundReference('');setRefundReason('');setSelectedId(order.id);setDetailRefresh(current=>current+1)}}>
           <strong>{order.order_code}</strong><span>{order.status.replaceAll('_',' ')}</span>
           <small>{order.customer_name} · {when(order.scheduled_at)}</small>
@@ -479,7 +475,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
         {!selectedDetail ? <p>{selected?'Loading order…':'Select an order.'}</p> : <>
           <div className="staff-title"><h2>{selectedDetail.order_code}</h2><span>{selectedDetail.status.replaceAll('_',' ')}</span></div>
           {selectedDetail.retailInvoice?.status === 'active' && <button type="button" className="staff-invoice-shortcut" disabled={busy} onClick={()=>void printRetailInvoice(selectedDetail.retailInvoice)}>PRINT retail invoice {selectedDetail.retailInvoice.invoice_number}</button>}
-          {voidEvent && <p className="staff-void-audit" role="status"><strong>{selectedDetail.status==='cancelled'?'Cancelled':'Declined'} by {voidEvent.actor_name || (voidEvent.actor==='customer'?'Customer':'System')}</strong> on {when(voidEvent.created_at)}{voidEvent.note?` · ${voidEvent.note}`:''}. Full activity appears in Order history below.</p>}
+          {voidEvent && <p className="staff-void-audit" role="status"><strong>{selectedDetail.status==='cancelled'?'Cancelled':selectedDetail.status==='voided'?'Voided':'Declined'} by {voidEvent.actor_name || (voidEvent.actor==='customer'?'Customer':'System')}</strong> on {when(voidEvent.created_at)}{voidEvent.note?` · ${voidEvent.note}`:''}. Full activity appears in Order history below.</p>}
           <p><strong>{detail.customer_name}</strong> · {detail.customer_phone}</p>
           {detail.fulfillment_type==='delivery' && <>
             <p><strong>Delivery destination:</strong> {detail.delivery_address}, {detail.delivery_municipality}</p>

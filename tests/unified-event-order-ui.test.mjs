@@ -4,13 +4,13 @@ import {readFile,writeFile,unlink} from 'node:fs/promises'
 import {transform} from 'rolldown/utils'
 import {JSDOM} from 'jsdom'
 import React from 'react'
-const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/'})
+const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/',pretendToBeVisual:true})
 for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,MutationObserver:dom.window.MutationObserver,IS_REACT_ACT_ENVIRONMENT:true}))Object.defineProperty(globalThis,key,{configurable:true,value,writable:true})
 const {render,screen,fireEvent,waitFor,cleanup}=await import('@testing-library/react')
-async function component(path){
+async function component(path, preprocess=source=>source){
  const url=new URL('../'+path,import.meta.url)
  const temp=new URL('./.unified-ui-'+path.split('/').at(-1)+'.mjs',url)
- const source=(await readFile(url,'utf8')).replaceAll('import.meta.env','({})')
+ const source=preprocess((await readFile(url,'utf8')).replaceAll('import.meta.env','({})'))
  const out=await transform(path,source,{jsx:{runtime:'automatic'}})
  assert.equal(out.errors.length,0)
  await writeFile(temp,out.code)
@@ -95,4 +95,39 @@ test('saved delivery with no GPS, explicit no extras and changed amount',async()
   assert.equal(calls[0][1].noExtras,true)
   assert.equal(calls[0][1].km,5.002)
  }finally{cleanup()}
+})
+
+
+test('event inbox shows separate tabs and only the matching order records',async()=>{
+ const Queue=await component('src/EventPreOrders.jsx',source=>source
+  .replace("import './evPreorders.css'","")
+  .replace("import catalog from '../supabase/functions/public-ordering/event-package-catalog.json'","import catalog from '../supabase/functions/public-ordering/event-package-catalog.json' with {type:'json'}")
+  .replace("import StaffOrderQueue from './customerOrders/StaffOrderQueue.jsx'","const StaffOrderQueue=()=>null")
+  .replace("import EventOrderActions from './EventOrderActions.jsx'","const EventOrderActions=()=>null"))
+ const originalFetch=globalThis.fetch
+ const base={occasion:'Wedding',event_date:'2090-01-01',guest_count:40,reviewed_at:'2026-12-07'}
+ const orders=[
+  {...base,id:'pending',customer_name:'Pending Event',status:'quoted'},
+  {...base,id:'ongoing',customer_name:'Ongoing Event',status:'quoted',linked_order:{status:'preparing'}},
+  {...base,id:'future',customer_name:'Reserved Event',status:'quoted',linked_order:{status:'accepted',scheduled_at:'2090-01-01T09:00:00+08:00'}},
+  {...base,id:'cancelled',customer_name:'Cancelled Event',status:'closed',closed_action:'cancelled'},
+  {...base,id:'declined',customer_name:'Declined Event',status:'closed',closed_action:'declined'},
+  {...base,id:'legacy',customer_name:'Legacy Event',status:'closed'},
+ ]
+ globalThis.fetch=async(url,options)=>{
+  assert.equal(JSON.parse(options.body).action,'event-staff-list')
+  return {ok:true,json:async()=>({ok:true,orders,origins:[]})}
+ }
+ const client={auth:{getSession:async()=>({data:{session:{access_token:'local-test-only'}}})}}
+ render(React.createElement(Queue,{client,serviceUrl:'http://localhost',publishableKey:'local-test-only',enabled:true}))
+ try{
+  await waitFor(()=>assert.ok(screen.getByText('Pending Event')))
+  for(const [tab,name] of [['Ongoing','Ongoing Event'],['Future Reservations','Reserved Event'],['Cancelled','Cancelled Event'],['Voided / Declined','Declined Event'],['Closed (legacy)','Legacy Event']]){
+   const button=screen.getByRole('button',{name:tab+' (1)',exact:true})
+   fireEvent.click(button)
+   assert.equal(button.getAttribute('aria-pressed'),'true')
+   assert.ok(screen.getByText(name))
+   assert.equal(screen.queryByText('Pending Event'),null)
+  }
+ }finally{cleanup();globalThis.fetch=originalFetch}
 })

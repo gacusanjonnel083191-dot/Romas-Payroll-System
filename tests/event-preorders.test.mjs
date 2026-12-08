@@ -149,3 +149,28 @@ test('event orders share Customer Orders navigation while retaining owner-only a
 })
 
 
+
+test('owner event queue reads final closure reasons without relabeling unaudited legacy requests',async()=>{
+ const calls=[]
+ const rows=[
+  {id:'cancelled',status:'closed',linked_order:null},
+  {id:'declined',status:'closed',linked_order:null},
+  {id:'legacy',status:'closed',linked_order:null},
+  {id:'booked',status:'quoted',linked_order:{status:'accepted',scheduled_at:'2027-01-15T09:00:00+08:00'}},
+ ]
+ const payload={event_preorders:rows,customer_pickup_locations:[],event_preorder_status_events:[
+  {preorder_id:'cancelled',action:'cancelled'},
+  {preorder_id:'declined',action:'declined'},
+ ]}
+ const admin={from(table){
+  const chain={then(resolve){resolve({data:payload[table],error:null})}}
+  for(const name of ['select','eq','in','order','limit'])chain[name]=(...args)=>{calls.push([table,name,args]);return chain}
+  return chain
+ }}
+ const r=await handleEventPreorders({...baseCtx,admin,body:{action:'event-staff-list'},staffIdentity:async()=>({isOwner:true})})
+ assert.equal(r.status,200)
+ assert.deepEqual(r.orders.map(x=>x.closed_action),['cancelled','declined',null,null])
+ assert.equal(r.orders[3].linked_order.scheduled_at,rows[3].linked_order.scheduled_at)
+ assert.deepEqual(calls.find(([table,method])=>table==='event_preorder_status_events'&&method==='in')[2],
+  ['preorder_id',['cancelled','declined','legacy']])
+})
