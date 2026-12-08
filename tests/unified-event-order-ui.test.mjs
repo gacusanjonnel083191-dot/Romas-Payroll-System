@@ -131,3 +131,34 @@ test('event inbox shows separate tabs and only the matching order records',async
   }
  }finally{cleanup();globalThis.fetch=originalFetch}
 })
+
+test('regular invoice search and future reservations stay chronological after refresh',async()=>{
+ const Queue=await component('src/customerOrders/StaffOrderQueue.jsx')
+ const originalFetch=globalThis.fetch
+ const rows=[31,11,24,21].map(day=>({
+  id:String(day),order_code:'Order-'+day,customer_name:'Test '+day,status:'accepted',total:250,
+  scheduled_at:'2090-12-'+day+'T'+({11:'08:00',24:'16:30'}[day]||'10:00')+':00+08:00',
+  fulfillment_type:day===24?'delivery':'pickup',
+ }))
+ const payload=orders=>({ok:true,orders,orderCounts:{},accessLevel:'view',orderingControl:{enabled:true},
+   retailInvoices:orders.map(r=>({...r,order_id:r.id,invoice_number:'RI-'+r.id})),retailInvoiceCount:orders.length})
+ let data=payload(rows)
+ globalThis.fetch=async()=>({ok:true,json:async()=>data})
+ const client={auth:{getSession:async()=>({data:{session:{access_token:'local-test-only'}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}}
+ const {container}=render(React.createElement(Queue,{client,serviceUrl:'http://localhost',publishableKey:'local-test-only',embedded:true,orderKind:'regular'}))
+ const invoices=()=>Array.from(container.querySelectorAll('.staff-retail-invoice-summary strong:first-child'),e=>e.textContent)
+ const codes=()=>screen.getAllByText(/^Order-/).map(e=>e.textContent)
+ try{
+  await waitFor(()=>assert.deepEqual(invoices(),['RI-11','RI-21','RI-24','RI-31']))
+  const search=screen.getByRole('searchbox')
+  fireEvent.change(search,{target:{value:'Test 2'}})
+  assert.deepEqual(invoices(),['RI-21','RI-24'])
+  fireEvent.change(search,{target:{value:''}})
+  fireEvent.click(screen.getByRole('button',{name:/Future Reservations/}))
+  assert.deepEqual(codes(),['Order-11','Order-21','Order-24','Order-31'])
+  data=payload([...rows,{...rows[0],id:'new',order_code:'Order-new',scheduled_at:'2090-12-24T09:00:00+08:00'}])
+  fireEvent.click(screen.getByRole('button',{name:'Refresh'}))
+  await waitFor(()=>assert.deepEqual(invoices(),['RI-11','RI-21','RI-new','RI-24','RI-31']))
+  assert.deepEqual(codes(),['Order-11','Order-21','Order-new','Order-24','Order-31'])
+ }finally{cleanup();globalThis.fetch=originalFetch}
+})

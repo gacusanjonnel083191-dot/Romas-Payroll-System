@@ -45,3 +45,22 @@ test('final void event identifies the staff action even after other audit events
   assert.equal(finalStatusEvent({...order,events:order.events.slice(0,2)}).actor_name,'Jonnel')
   assert.equal(finalStatusEvent({...order,status:'accepted'}),null)
 })
+
+test('active queues combine pickups and deliveries by time, with stable ties and missing schedules last',()=>{
+ for(const [view,status] of [['pending','pending_confirmation'],['processing','preparing']]){
+  const rows=[null,'2026-12-08T16:30:00+08:00','invalid','2026-12-08T00:00:00Z','2026-12-08T08:00:00+08:00']
+   .map((scheduled_at,id)=>({id,status,scheduled_at,fulfillment_type:id%2?'delivery':'pickup'}))
+  assert.deepEqual(ordersForView(Object.freeze(rows),view,{now}).map(r=>r.id),[3,4,1,0,2])
+ }
+ const history=[tomorrow,today].map(scheduled_at=>({scheduled_at,status:'completed'}))
+ assert.deepEqual(ordersForView(history,'completed',{now}),history)
+})
+
+test('event queues use the linked schedule first and otherwise compare Manila event dates and times',()=>{
+ const base={status:'requested',event_date:'2026-12-11'}
+ const early={...base,event_time:'08:00:00'}
+ const late={...base,event_time:'16:30:00'}
+ const linked={...base,event_time:'17:00:00',linked_order:{status:'pending_confirmation',scheduled_at:'2026-12-11T01:00:00Z'}}
+ const next={...base,event_date:'2026-12-12'}
+ assert.deepEqual(ordersForView([next,late,linked,early],'pending',{now,event:true}),[early,linked,late,next])
+})

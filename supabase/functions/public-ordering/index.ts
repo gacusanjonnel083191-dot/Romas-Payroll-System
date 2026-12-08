@@ -365,8 +365,9 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       {data:retailInvoices,error:retailInvoicesError,count:retailInvoiceCount}] = await Promise.all([
       Promise.all(Object.entries(groups).map(async ([group,statuses]) => {
         let query=scoped(admin.from('customer_orders').select(ORDER_FIELDS,{count:'exact'})).in('status',statuses)
-        if(group==='reservations')query=query.gte('scheduled_at',nextDay).order('scheduled_at',{ascending:true})
+        if(group==='reservations')query=query.gte('scheduled_at',nextDay)
         else if(group==='processing')query=query.or(`status.neq.accepted,scheduled_at.lt.${nextDay}`)
+        if(['pending','processing','reservations'].includes(group))query=query.order('scheduled_at',{ascending:true})
         return {group,result:await query.order('created_at',{ascending:false}).limit(100)}
       })),
       orderingControl(admin),

@@ -36,12 +36,21 @@ export function orderQueueView(order, {event=false, now=Date.now()}={}) {
   }
 }
 
+function scheduleTime(row) {
+  const scheduled = row.linked_order?.scheduled_at || row.scheduled_at
+  const time = Date.parse(scheduled || (row.event_date && `${row.event_date}T${row.event_time || '00:00:00'}+08:00`))
+  return Number.isFinite(time) ? time : Infinity
+}
+
+export function bySchedule(a, b) {
+  const left = scheduleTime(a), right = scheduleTime(b)
+  return left === right ? 0 : left - right
+}
+
 export function ordersForView(orders, view, options={}) {
   const context={now:Date.now(),...options}
   const rows=(orders||[]).filter(order=>orderQueueView(order,context)===view)
-  if(view!=='reservations')return rows
-  const day=order=>order.linked_order?.scheduled_at||order.scheduled_at||(order.event_date+'T00:00:00+08:00')
-  return rows.sort((a,b)=>Date.parse(day(a))-Date.parse(day(b)))
+  return ['pending','processing','reservations'].includes(view) ? rows.sort(bySchedule) : rows
 }
 
 export function finalStatusEvent(order) {

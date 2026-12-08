@@ -1,14 +1,14 @@
 import {useCallback, useEffect, useMemo, useState} from 'react'
 import {createClient} from '@supabase/supabase-js'
 import {callStaffOrdering} from './staffApi.mjs'
-import {ORDER_QUEUE_VIEWS, ordersForView, orderQueueView, finalStatusEvent} from './orderQueueViews.mjs'
+import {ORDER_QUEUE_VIEWS, bySchedule, ordersForView, orderQueueView, finalStatusEvent} from './orderQueueViews.mjs'
 import {downloadRetailInvoiceWord} from './retailInvoiceWord.mjs'
 import {customerRetailInvoiceHtml} from '../../customer-ordering-preview/customer-invoice.mjs'
 
 const url = import.meta.env.VITE_SUPABASE_URL || ''
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
 const money = value => `₱${Number(value || 0).toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2})}`
-const when = value => value ? new Intl.DateTimeFormat('en-PH', {
+const when = value => Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat('en-PH', {
   timeZone:'Asia/Manila', dateStyle:'medium', timeStyle:'short',
 }).format(new Date(value)) : ''
 const ACTIONS = {
@@ -107,7 +107,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   const [loading,setLoading] = useState(false)
   const visibleOrders = useMemo(()=>focusOrderId?orders.filter(order=>order.id===focusOrderId):ordersForView(orders,queueView),[orders,queueView,focusOrderId])
   const visibleInvoices = useMemo(()=>retailInvoices.filter(invoice => (!focusOrderId || invoice.order_id===focusOrderId) &&
-    `${invoice.invoice_number} ${invoice.customer_name}`.toLowerCase().includes(invoiceSearch.trim().toLowerCase())),[retailInvoices,invoiceSearch,focusOrderId])
+    `${invoice.invoice_number} ${invoice.customer_name}`.toLowerCase().includes(invoiceSearch.trim().toLowerCase())).sort(bySchedule),[retailInvoices,invoiceSearch,focusOrderId])
   const selected = useMemo(()=>visibleOrders.find(order=>order.id===(focusOrderId||selectedId)),[visibleOrders,selectedId,focusOrderId])
   const selectedDetail = selected && detail?.id===selected.id ? detail : null
   const routeOrderId = selectedDetail?.id
