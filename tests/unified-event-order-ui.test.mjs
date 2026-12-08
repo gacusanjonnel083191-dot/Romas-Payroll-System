@@ -162,3 +162,28 @@ test('regular invoice search and future reservations stay chronological after re
   assert.deepEqual(codes(),['Order-11','Order-21','Order-new','Order-24','Order-31'])
  }finally{cleanup();globalThis.fetch=originalFetch}
 })
+test('Sales & Expenses online invoice cards follow the selected Manila date',async()=>{
+ const Invoices=await component('src/customerOrders/RetailInvoicesForDeliveryDay.jsx')
+ const originalFetch=globalThis.fetch,calls=[]
+ const sample={
+  '2026-12-11':[{id:'1',order_id:'retail',invoice_number:'RETAIL-DEC11',customer_name:'Synthetic shop customer',scheduled_at:'2026-12-10T16:00:00Z',total:350}],
+  '2026-12-21':[{id:'2',order_id:'event',invoice_number:'EVENT-DEC21',customer_name:'Synthetic event customer',scheduled_at:'2026-12-21T08:00:00+08:00',total:1547}],
+ }
+ globalThis.fetch=async(_url,options)=>{
+  const b=JSON.parse(options.body);calls.push(b)
+  return {ok:true,json:async()=>({ok:true,retailInvoices:sample[b.day]||[],hasMore:false})}
+ }
+ const client={auth:{getSession:async()=>({data:{session:{access_token:'local-test-only'}}})}}
+ const make=day=>React.createElement(Invoices,{key:day,day,client,serviceUrl:'http://localhost',publishableKey:'local-test-only'})
+ const view=render(make('2026-12-09'))
+ try{
+  await screen.findByText('No accepted online invoices for 2026-12-09.')
+  view.rerender(make('2026-12-11'))
+  await screen.findByText('RETAIL-DEC11')
+  assert.ok(screen.getByRole('button',{name:'PRINT online invoice'}))
+  view.rerender(make('2026-12-21'))
+  await screen.findByText('EVENT-DEC21')
+  assert.equal(screen.queryByText('RETAIL-DEC11'),null)
+  assert.deepEqual(calls.map(({action,day,offset})=>[action,day,offset]),['09','11','21'].map(d=>['staff-retail-invoices','2026-12-'+d,0]))
+ }finally{cleanup();globalThis.fetch=originalFetch}
+})

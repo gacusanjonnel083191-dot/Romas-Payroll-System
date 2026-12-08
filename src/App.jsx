@@ -13887,6 +13887,7 @@ return paymentStatus!== 'paid' && !['cancelled','voided'].includes(savedStatus)
  // Include every delivery date loaded from Supabase. Historical invoices must
  // never disappear from the dropdown just because they are older than 31 days.
  const dates = new Set([today, getDateOffsetString(1)])
+ if (invoiceDayFilter !== 'all' && parseLocalDate(invoiceDayFilter)) dates.add(invoiceDayFilter)
 
  deliveryInvoices.forEach(inv => {
  const dateKey = getInvoiceDeliveryDate(inv)
@@ -46806,7 +46807,7 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
  <label style={{...lblS, marginBottom:'4px' }}>Invoice Day</label>
  <select
  value={invoiceDayFilter}
- onChange={e=>setInvoiceDayFilter(e.target.value)}
+ onChange={e=>{setInvoiceDayFilter(e.target.value);setInvoiceSearchTerm('')}}
  style={{...inputStyle, marginBottom:0, fontSize:'12px', fontWeight:'700', color:'#333' }}
  >
  <option value="all">All loaded dates</option>
@@ -46814,9 +46815,15 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
  <option key={dateKey} value={dateKey}>{formatInvoiceDayOption(dateKey)}</option>
  ))}
  </select>
+ {ONLINE_FORECAST_ENABLED && <label style={{display:'block',marginTop:8,fontSize:11,color:'#555'}}>
+ Pick any delivery or pickup date
+ <input type="date" aria-label="Pick any delivery or pickup date" value={invoiceDayFilter === 'all' ? '' : invoiceDayFilter}
+  onChange={e=>{if(e.target.value){setInvoiceDayFilter(e.target.value);setInvoiceSearchTerm('')}}}
+  style={{...inputStyle, marginBottom:0, fontSize:12}} />
+ </label>}
  </div>
  <div style={{ color:'#777', fontSize:'11px', lineHeight:1.5 }}>
- Showing invoices by selected delivery day. Dates are sorted newest first. Dropdown includes every saved delivery date loaded from Supabase.
+ Showing invoices by selected delivery or pickup day. Use the calendar for dates with only online orders.
  </div>
  </div>
  <div style={{ display:'flex', gap:'6px', flexWrap:'wrap' }}>
@@ -46859,7 +46866,7 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
  </p>
  </div>
 
- {ONLINE_FORECAST_ENABLED && <RetailInvoicesForDeliveryDay client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} day={invoiceDayFilter} search={invoiceSearchTerm} />}
+ {ONLINE_FORECAST_ENABLED && <RetailInvoicesForDeliveryDay key={invoiceDayFilter} client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} day={invoiceDayFilter} search={invoiceSearchTerm} />}
 
  {orderCutoffStatus.locked && (
  <div style={{ background:'#fff5f5', border:'2px solid #ca1b1b', borderRadius:'14px', padding:'14px', marginBottom:'16px', boxShadow:'0 4px 12px rgba(202,27,27,0.10)' }}>

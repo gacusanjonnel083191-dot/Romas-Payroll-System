@@ -6,6 +6,7 @@ import {verifyTurnstileToken} from './turnstile.mjs'
 import {canPerformStaffAction} from './staff-access.mjs'
 import {handleEventPreorders} from './event-preorders.mjs'
 import {nextManilaDayStart} from './queue-calendar.mjs'
+import {retailInvoiceDayBounds} from './retail-invoice-calendar.mjs'
 import {addressSuggestions, reverseAddress, roadRoute, validDeliveryPoint} from './delivery-routing.mjs'
 import {
   cleanText, DELIVERY_COVERAGE, isOrderDateAllowed, isSundayPreorderTooLate, pricedItems, PICKUP_HOURS, validatePickupSchedule, validateSchedule, validAccessToken,
@@ -295,7 +296,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     return error ? reply(503, {ok:false, message:'Message could not be saved.'}) : reply(200, {ok:true})
   }
 
-  if (!['staff-list','staff-get','staff-status','staff-phone-confirm','staff-message','staff-pay','staff-refund','staff-forecast','staff-ordering-set','staff-delivery-route','staff-delivery-quote','staff-invoice-review'].includes(action)) return reply(400, {ok:false, message:'Unknown action.'})
+  if (!['staff-list','staff-retail-invoices','staff-get','staff-status','staff-phone-confirm','staff-message','staff-pay','staff-refund','staff-forecast','staff-ordering-set','staff-delivery-route','staff-delivery-quote','staff-invoice-review'].includes(action)) return reply(400, {ok:false, message:'Unknown action.'})
   const staff = await staffIdentity(admin, request)
   if (!staff) return reply(403, {ok:false, message:'Authorized ordering staff only.'})
   if (!canPerformStaffAction(staff.accessLevel, action)) {
@@ -342,6 +343,22 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       items.push(...batch)
     }
     return reply(200, {ok:true, date, orders, items})
+  }
+
+  if (action === 'staff-retail-invoices') {
+    const bounds = retailInvoiceDayBounds(body.day)
+    const offset = body.offset ?? 0
+    if (!bounds || !Number.isSafeInteger(offset) || offset < 0)
+      return reply(400, {ok:false, message:'Choose a valid invoice delivery date.'})
+    const query = admin.from('customer_order_retail_invoices')
+      .select('id,order_id,invoice_number,customer_name,scheduled_at,total,customer_orders!inner(event_preorder_id)')
+      .eq('status','active')
+      .order('scheduled_at',{ascending:false}).order('id',{ascending:false})
+    if (!staff.isOwner) query.is('customer_orders.event_preorder_id',null)
+    if (bounds.start && bounds.end) query.gte('scheduled_at',bounds.start).lt('scheduled_at',bounds.end)
+    const {data,error} = await query.range(offset,offset+100)
+    if (error || !data) return reply(503,{ok:false,message:'Online invoices could not be loaded.'})
+    return reply(200,{ok:true,retailInvoices:data.slice(0,100),hasMore:data.length>100})
   }
 
   if (action === 'staff-list') {
