@@ -32,7 +32,7 @@ export function retailInvoiceWordBlob(pngPages) {
 
 const canvasPng = canvas => new Promise((resolve,reject) => canvas.toBlob(blob => blob ? blob.arrayBuffer().then(buffer => resolve(new Uint8Array(buffer)),reject) : reject(new Error('Could not render the invoice image.')),'image/png'))
 
-async function retailInvoicePngPage(invoice) {
+async function retailInvoicePngPage(invoice, order) {
   const frame = document.createElement('iframe')
   frame.setAttribute('aria-hidden','true')
   Object.assign(frame.style,{position:'fixed',left:'-20000px',top:'0',width:'100mm',height:'165mm',border:'0',opacity:'0',pointerEvents:'none'})
@@ -41,7 +41,7 @@ async function retailInvoicePngPage(invoice) {
     const doc = frame.contentDocument
     if (!doc) throw new Error('Could not prepare the invoice page.')
     doc.open()
-    doc.write(customerRetailInvoiceHtml(invoice).replace('</style>', `
+    doc.write(customerRetailInvoiceHtml(invoice, order).replace('</style>', `
       html,body{box-sizing:border-box;width:100mm!important;max-width:none!important;margin:0!important;padding:0!important;background:#fff!important;font-size:13px!important;line-height:1.2!important}
       body{padding:1.5mm!important}.actions{display:none!important}header{padding-bottom:4px!important}
       h1{font-size:19px!important}.invoice-meta{font-size:10.5px!important}
@@ -70,8 +70,8 @@ async function retailInvoicePngPage(invoice) {
   } finally { frame.remove() }
 }
 
-export async function downloadRetailInvoiceWord(invoice) {
-  const image = await retailInvoicePngPage(invoice)
+export async function downloadRetailInvoiceWord(invoice, order) {
+  const image = await retailInvoicePngPage(invoice, order)
   const blob = retailInvoiceWordBlob([image])
   const link = document.createElement('a')
   const objectUrl = URL.createObjectURL(blob)

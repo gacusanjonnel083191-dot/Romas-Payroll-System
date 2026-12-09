@@ -325,7 +325,7 @@ app.addEventListener('click',event=>{
   if(invoiceButton&&LIVE_ORDERING){
     const order=db.orders.find(item=>item.id===invoiceButton.dataset.printInvoice);
     try{
-      const html=customerRetailInvoiceHtml(order?.retailInvoice);
+      const html=customerRetailInvoiceHtml(order?.retailInvoice, order);
       const printWindow=window.open('','_blank','width=760,height=900');
       if(!printWindow)throw new Error('Allow pop-ups to open your invoice.');
       printWindow.opener=null;

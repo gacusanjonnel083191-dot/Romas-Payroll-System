@@ -43,3 +43,19 @@ test('pickup invoice shows the pickup address and no delivery charge',()=>{
   assert.match(html,/Delivery fee<\/span><span>₱0.00/)
   assert.doesNotMatch(html,/Delivery address:<\/strong>/)
 })
+
+test('paid regular and event invoices show the same stamp only for confirmed full payment',()=>{
+  const row={...invoice,order_id:'sample-order'}
+  const paid={id:row.order_id,status:'completed',payment_status:'paid',receipt:{sale_id:'confirmed-sale',amount:140}}
+  for(const eventId of [null,'event-preorder']){
+    const html=customerRetailInvoiceHtml(row,{...paid,event_preorder_id:eventId})
+    assert.match(html,/Total <strong class="invoice-paid-stamp">PAID<\/strong><\/span><span>₱140.00/)
+    assert.match(html,/Balance Due<\/span><span>₱0.00/)
+  }
+  for(const order of [undefined,{...paid,receipt:null},{...paid,receipt:{...paid.receipt,amount:50}},
+    {...paid,receipt:{...paid.receipt,refund:{id:'reversal'}}},{...paid,payment_status:'refunded'},
+    {...paid,payment_status:'unpaid'},{...paid,id:'different'},{...paid,status:'cancelled'}]){
+    const html=customerRetailInvoiceHtml(row,order)
+    assert.doesNotMatch(html,/>PAID<|Balance Due<\/span>/)
+  }
+})

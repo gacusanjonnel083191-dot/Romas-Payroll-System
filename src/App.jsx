@@ -25,7 +25,8 @@ import {
 } from './productionForecastPolicy.js'
 import {summarizeAcceptedOnlineOrders} from './customerOrderForecast.js'
 import StaffOrderQueue from './customerOrders/StaffOrderQueue.jsx'
-import RetailInvoicesForDeliveryDay from './customerOrders/RetailInvoicesForDeliveryDay.jsx'
+import RetailInvoiceCard, {useRetailInvoiceRegister} from './customerOrders/RetailInvoiceList.jsx'
+import {manilaInvoiceDay,mergeInvoiceCards,onlineInvoiceMatchesStatus,sharedInvoiceDays} from './customerOrders/invoiceRegister.mjs'
 import {callStaffOrdering} from './customerOrders/staffApi.mjs'
 import {countActiveCustomerOrders} from './customerOrders/orderNotifications.mjs'
 import EventPreOrders from './EventPreOrders.jsx'
@@ -8510,6 +8511,10 @@ export default function App() {
  const [showLocationSetting, setShowLocationSetting] = useState(false)
  const [locationStatus, setLocationStatus] = useState('')
 
+ const onlineInvoiceRegister = useRetailInvoiceRegister(
+  ONLINE_FORECAST_ENABLED && adminMode && !!adminAuthUser?.id && ['sales','tomorrowForecast','payablesMain'].includes(activeTab) && salesView==='deliveries',
+  supabase, supabaseUrl, supabaseKey, adminAuthUser?.id
+ )
  const currentDay = new Date().getDate()
  const showPayrollReminder = currentDay === 11 || currentDay === 26
  const [orderCutoffTick, setOrderCutoffTick] = useState(Date.now())
@@ -13899,7 +13904,23 @@ return paymentStatus!== 'paid' && !['cancelled','voided'].includes(savedStatus)
   if (dateKey && parseLocalDate(dateKey)) dates.add(dateKey)
  })
 
- return Array.from(dates).sort((a, b) => b.localeCompare(a))
+ return sharedInvoiceDays(dates,onlineInvoiceRegister.invoices,onlineInvoiceRegister.voided)
+ }
+
+ function visibleOnlineInvoices(filter = invoiceFilter, day = invoiceDayFilter, search = invoiceSearchTerm) {
+  const records = filter === 'voided' ? onlineInvoiceRegister.voided : onlineInvoiceRegister.invoices
+  const term = normalizeInvoiceSearchValue(search)
+  return records.filter(row=>{
+   const dateKey=manilaInvoiceDay(row.scheduled_at)
+   return (day==='all' || day===dateKey) &&
+    (filter==='voided' || onlineInvoiceMatchesStatus(row,filter)) &&
+    (!term || normalizeInvoiceSearchValue([row.invoice_number,row.customer_name,row.fulfillment_type,dateKey,getInvoiceDateSearchAliases(dateKey)].join(' ')).includes(term))
+  })
+ }
+
+ function renderOnlineInvoiceCard(row, archived = false) {
+  return <RetailInvoiceCard key={`online:${row.id}`} invoice={row} archived={archived}
+   client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} cardStyle={cardS} buttonStyle={btnGray} />
  }
 
  function formatInvoiceDayOption(dateKey) {
@@ -15627,6 +15648,8 @@ function buildDeliveryInvoicePrintCSS() {
 
     '.footer-row td { height: 0.22in !important; font-size: 13px !important; }',
     '.footer-label { text-align: center !important; font-weight: 600 !important; font-style: italic !important; }',
+    '.invoice-paid-stamp { display:inline-block; border:2px solid #193d27; border-radius:3px; padding:2px 5px; color:#193d27; font-size:12px; font-weight:900; letter-spacing:0.07em; }',
+    '.paid-balance td { height:0.22in !important; font-weight:800; font-size:12px; background:#fff; }',
 
     '.total-label {',
     '  text-align: center !important;',
@@ -15731,6 +15754,7 @@ function buildDeliveryInvoicePrintCSS() {
 
     const computedTotal = lines.reduce((sum, line) => sum + line.amount, 0);
     const invoiceTotal = safeNum(invoice.total_amount ?? computedTotal, computedTotal);
+    const paid = getInvoicePaymentStatus(invoice) === 'paid';
 
     return `
       <section class="invoice-page ${pageClass}">
@@ -15789,10 +15813,11 @@ function buildDeliveryInvoicePrintCSS() {
 
           <tr class="footer-row">
             <td class="footer-label">${escapeHtml(containerLabel)} Cover</td>
-            <td></td>
+            <td class="number-cell">${paid ? '<strong class="invoice-paid-stamp">PAID</strong>' : ''}</td>
             <td class="total-label">TOTAL</td>
             <td class="total-amount" colspan="2">${peso(invoiceTotal)}</td>
           </tr>
+          ${paid ? `<tr class="paid-balance"><td colspan="3" class="money-cell">Balance Due</td><td colspan="2" class="money-cell">${peso(0)}</td></tr>` : ''}
 
           <tr class="footer-row">
             <td class="footer-label signoff-fill">Dispatched by:</td>
@@ -16026,6 +16051,8 @@ function buildDeliveryInvoicePrintCSS() {
      cratesUsed:invoice?.crates_used ? cleanText(invoice.crates_used) : '',
      productionDispatchNote:getInvoiceProductionDispatchNote(invoice),
      total:peso(invoiceTotal),
+     paid:getInvoicePaymentStatus(invoice) === 'paid',
+     zeroBalance:peso(0),
      productRows
    }
  }
@@ -16160,11 +16187,15 @@ function buildDeliveryInvoicePrintCSS() {
    ], 280))
    rows.push(wordRow([
      wordCell(`${data.containerLabel} Cover`, { width:widths[0], align:'center', bold:true, italic:true, size:20 }),
-     wordCell('', { width:widths[1], align:'center', size:20, shade:BRAND_GOLD }),
+     wordCell(data.paid ? 'PAID' : '', { width:widths[1], align:'center', bold:true, size:20, shade:BRAND_GOLD }),
      wordCell('TOTAL', { width:widths[2], align:'center', bold:true, size:20, shade:BRAND_GOLD }),
      wordCell(data.total, { width:widths[3], align:'right', bold:true, size:20, shade:BRAND_GOLD }),
      wordCell('', { width:widths[4], align:'center', size:20, shade:BRAND_GOLD })
    ], 320))
+   if (data.paid) rows.push(wordRow([
+     wordCell('Balance Due', {width:widths[0]+widths[1]+widths[2],span:3,align:'right',bold:true,size:20}),
+     wordCell(data.zeroBalance, {width:widths[3]+widths[4],span:2,align:'right',bold:true,size:20})
+   ], 280))
    rows.push(wordRow([
       wordCell('Dispatched by:', { width:widths[0], align:'center', bold:true, italic:true, size:20, shade:PALE_GOLD }),
       wordCell('', { width:valueSpan4, span:4, align:'left', size:20, shade:PALE_GOLD })
@@ -37978,8 +38009,11 @@ function renderInvoiceDeletionApprovalCenter() {
 }
 
 function renderVoidedInvoicesRegister() {
- const records = getVisibleApprovedInvoiceDeletionRequests(invoiceDayFilter)
- const totalApproved = getApprovedInvoiceDeletionRequests().length
+ const records = mergeInvoiceCards(
+  getVisibleApprovedInvoiceDeletionRequests(invoiceDayFilter).filter(row=>invoiceDayFilter==='all' || getInvoiceDeletionDeliveryDate(row)===invoiceDayFilter),
+  visibleOnlineInvoices('voided'),getInvoiceDeletionDeliveryDate,row=>row.reviewed_at||row.updated_at
+ )
+ const totalApproved = getApprovedInvoiceDeletionRequests().length + onlineInvoiceRegister.voided.length
  return (
   <div style={{ background:'#f8f9fb', border:'1px solid #dfe3e8', borderRadius:'14px', padding:'14px', marginBottom:'14px' }}>
    <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', gap:'10px', flexWrap:'wrap', marginBottom:'10px' }}>
@@ -37987,7 +38021,7 @@ function renderVoidedInvoicesRegister() {
      <h3 style={{ margin:'0 0 4px', color:'#4b5563', fontSize:'14px' }}>Voided Invoices</h3>
      <p style={{ margin:0, color:'#6b7280', fontSize:'11px', lineHeight:1.5 }}>Read-only register of owner-approved invoice removals. These records do not appear in active invoices, receivables, or operational sales totals.</p>
     </div>
-    <button style={{...btnGray, width:'auto', marginTop:0, padding:'7px 11px', fontSize:'10px' }} disabled={invoiceDeletionRequestsLoading} onClick={()=>loadInvoiceDeletionRequests()}>{invoiceDeletionRequestsLoading ? 'Refreshing...' : 'Refresh'}</button>
+    <button style={{...btnGray, width:'auto', marginTop:0, padding:'7px 11px', fontSize:'10px' }} disabled={invoiceDeletionRequestsLoading} onClick={()=>{loadInvoiceDeletionRequests();void onlineInvoiceRegister.refresh()}}>{invoiceDeletionRequestsLoading ? 'Refreshing...' : 'Refresh'}</button>
    </div>
    {invoiceDeletionRequestsLoading && <p style={{ color:'#777', fontSize:'11px', margin:0 }}>Loading voided invoice records...</p>}
    {!invoiceDeletionRequestsLoading && records.length === 0 && (
@@ -37996,7 +38030,8 @@ function renderVoidedInvoicesRegister() {
      <p style={{ color:'#888', fontSize:'10px', margin:0 }}>Change the Invoice Day filter or clear the search box.</p>
     </div>
    )}
-   {!invoiceDeletionRequestsLoading && records.map(request => {
+   {!invoiceDeletionRequestsLoading && records.map(({source,row:request}) => {
+    if(source==='online') return renderOnlineInvoiceCard(request,true)
     const action = String(request.result_action || 'voided').toLowerCase()
     const actionLabel = action === 'deleted' ? 'PERMANENTLY DELETED' : 'VOIDED'
     const actionColor = action === 'deleted' ? '#7f1d1d' : '#4b5563'
@@ -46790,14 +46825,15 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
  <div style={{ background:'#fffdf4', border:'1px solid #f5e4a3', borderRadius:'14px', padding:'12px', marginBottom:'12px' }}>
  {(()=>{
  const dayInvoices = getDayFilteredInvoices(invoiceDayFilter)
- const voidedCount = getApprovedInvoiceDeletionRequests().filter(request => invoiceDayFilter === 'all' || getInvoiceDeletionDeliveryDate(request) === invoiceDayFilter).length
+ const countFor = filter => dayInvoices.filter(inv=>invoiceMatchesFilter(inv,filter)).length + visibleOnlineInvoices(filter,invoiceDayFilter,'').length
+ const voidedCount = getApprovedInvoiceDeletionRequests().filter(request => invoiceDayFilter === 'all' || getInvoiceDeletionDeliveryDate(request) === invoiceDayFilter).length + visibleOnlineInvoices('voided',invoiceDayFilter,'').length
  const statusOptions = [
- ['active', ` Active (${dayInvoices.filter(i=>invoiceMatchesFilter(i,'active')).length})`],
- ['unpaid', ` Unpaid (${dayInvoices.filter(i=>invoiceMatchesFilter(i,'unpaid')).length})`],
- ['delivered', ` Delivered (${dayInvoices.filter(i=>invoiceMatchesFilter(i,'delivered')).length})`],
- ['partial', ` Partial (${dayInvoices.filter(i=>invoiceMatchesFilter(i,'partial')).length})`],
- ['paid', ` Paid (${dayInvoices.filter(i=>invoiceMatchesFilter(i,'paid')).length})`],
- ['all', ` All (${dayInvoices.length})`],
+ ['active', ` Active (${countFor('active')})`],
+ ['unpaid', ` Unpaid (${countFor('unpaid')})`],
+ ['delivered', ` Delivered (${countFor('delivered')})`],
+ ['partial', ` Partial (${countFor('partial')})`],
+ ['paid', ` Paid (${countFor('paid')})`],
+ ['all', ` All (${countFor('all')})`],
  ['voided', ` Voided Invoices (${voidedCount})`],
  ]
  return (
@@ -46815,15 +46851,9 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
  <option key={dateKey} value={dateKey}>{formatInvoiceDayOption(dateKey)}</option>
  ))}
  </select>
- {ONLINE_FORECAST_ENABLED && <label style={{display:'block',marginTop:8,fontSize:11,color:'#555'}}>
- Pick any delivery or pickup date
- <input type="date" aria-label="Pick any delivery or pickup date" value={invoiceDayFilter === 'all' ? '' : invoiceDayFilter}
-  onChange={e=>{if(e.target.value){setInvoiceDayFilter(e.target.value);setInvoiceSearchTerm('')}}}
-  style={{...inputStyle, marginBottom:0, fontSize:12}} />
- </label>}
  </div>
  <div style={{ color:'#777', fontSize:'11px', lineHeight:1.5 }}>
- Showing invoices by selected delivery or pickup day. Use the calendar for dates with only online orders.
+ Showing reseller and online invoices together by delivery or pickup day.
  </div>
  </div>
  <div style={{ display:'flex', gap:'6px', flexWrap:'wrap' }}>
@@ -46840,13 +46870,13 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
 
  {/* Live Invoice Search */}
  <div style={{ background:'white', border:'1px solid #e8e8e8', borderRadius:'14px', padding:'12px', marginBottom:'12px', boxShadow:'0 1px 6px rgba(0,0,0,0.06)' }}>
- <label style={{...lblS, marginBottom:'6px' }}>{invoiceFilter === 'voided' ? 'Search Voided Invoices' : 'Search All Invoices'}</label>
+ <label style={{...lblS, marginBottom:'6px' }}>{invoiceFilter === 'voided' ? 'Search Voided Invoices' : 'Search Invoices'}</label>
  <div style={{ display:'flex', gap:'8px', flexWrap:'wrap', alignItems:'center' }}>
  <input
  type="text"
  value={invoiceSearchTerm}
  onChange={e=>setInvoiceSearchTerm(e.target.value)}
- placeholder="Search reseller, invoice no., or date (example: 2026-06-08, June 8, 2026, 06/08/2026)..."
+ placeholder="Search customer, reseller, invoice number, date, area, or address..."
  style={{...inputStyle, marginBottom:0, flex:'1 1 260px', fontSize:'13px', border:'2px solid #f0f0f0' }}
  />
  {invoiceSearchTerm && (
@@ -46860,13 +46890,12 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
  )}
  </div>
  <p style={{ color:'#777', fontSize:'11px', margin:'8px 0 0', lineHeight:1.45 }}>
- {invoiceSearchTerm
-? `Showing ${invoiceFilter === 'voided' ? getVisibleApprovedInvoiceDeletionRequests(invoiceDayFilter).length : getVisibleDeliveryInvoices(invoiceFilter, invoiceDayFilter).length} result(s) from all loaded invoices. Status tab still applies.`
-: 'Type any saved delivery date using YYYY-MM-DD, month name, or numeric date format. You can also search reseller, invoice number, area, or address.'}
+ Search within the selected invoice day and status. Choose All loaded dates to search across dates.
  </p>
  </div>
 
- {ONLINE_FORECAST_ENABLED && <RetailInvoicesForDeliveryDay key={invoiceDayFilter} client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} day={invoiceDayFilter} search={invoiceSearchTerm} />}
+ {onlineInvoiceRegister.loading && <p role="status" style={{fontSize:12,color:'#777'}}>Loading online invoices into this list…</p>}
+ {onlineInvoiceRegister.error && <p role="alert" style={{fontSize:12,color:'#a51919'}}>{onlineInvoiceRegister.error} <button type="button" onClick={()=>void onlineInvoiceRegister.refresh()}>Retry</button></p>}
 
  {orderCutoffStatus.locked && (
  <div style={{ background:'#fff5f5', border:'2px solid #ca1b1b', borderRadius:'14px', padding:'14px', marginBottom:'16px', boxShadow:'0 4px 12px rgba(202,27,27,0.10)' }}>
@@ -47122,19 +47151,15 @@ onClick={async ()=>{
 )}
 
  {invoicesLoading && <p style={{ color:'#888', fontSize:'13px' }}> Loading invoices...</p>}
- {!invoicesLoading && invoiceFilter !== 'voided' && deliveryInvoices.length===0 && (
- <div style={{ textAlign:'center', padding:'30px', color:'#888' }}>
- <p style={{ fontSize:'28px', margin:'0 0 10px' }}> </p>
- <p style={{ fontWeight:'bold', fontSize:'14px' }}>No invoices yet</p>
- <p style={{ fontSize:'12px' }}>Create your first delivery invoice above.</p>
- </div>
- )}
  {/* Filtered invoices by selected day and status */}
  {(()=>{
  if (invoiceFilter === 'voided') return renderVoidedInvoicesRegister()
- const visibleInvoices = getVisibleDeliveryInvoices(invoiceFilter, invoiceDayFilter)
+ const visibleInvoices = mergeInvoiceCards(
+  getVisibleDeliveryInvoices(invoiceFilter,invoiceDayFilter).filter(row=>invoiceMatchesDayFilter(row,invoiceDayFilter)),
+  visibleOnlineInvoices(),getInvoiceDeliveryDate,row=>row.created_at||row.updated_at
+ )
  const invoiceSearchActive =!!normalizeInvoiceSearchValue(invoiceSearchTerm)
- if (!invoicesLoading && deliveryInvoices.length > 0 && visibleInvoices.length === 0) {
+ if (!invoicesLoading && !onlineInvoiceRegister.loading && !onlineInvoiceRegister.error && visibleInvoices.length === 0) {
  return (
  <div style={{ textAlign:'center', padding:'30px', color:'#888', background:'white', border:'1px dashed #ddd', borderRadius:'14px' }}>
  <p style={{ fontSize:'28px', margin:'0 0 10px' }}> </p>
@@ -47143,7 +47168,8 @@ onClick={async ()=>{
  </div>
  )
  }
- return <div className="romas-record-grid">{visibleInvoices.map(inv=>{
+ return <div className="romas-record-grid">{visibleInvoices.map(({source,row:inv})=>{
+if(source==='online') return renderOnlineInvoiceCard(inv)
 const balance = getInvoiceBalance(inv)
 const displayStatus = getInvoicePaymentStatus(inv)
 const deletionRequest = getPendingInvoiceDeletionRequest(inv.id)

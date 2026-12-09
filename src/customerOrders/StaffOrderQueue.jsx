@@ -264,7 +264,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       const current = result.order?.retailInvoice
       if (current?.id !== invoice.id || current.status !== 'active')
         throw new Error('This invoice is no longer active. Refresh the list.')
-      await downloadRetailInvoiceWord(current)
+      await downloadRetailInvoiceWord(current, result.order)
     } catch (failure) { setError(failure.message) }
     finally { setBusy(false) }
   }
@@ -277,7 +277,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       if (result.order?.retailInvoice?.id !== invoice.id || result.order.retailInvoice.status !== 'active')
         throw new Error('This invoice is no longer active. Refresh the list.')
       const current = result.order.retailInvoice
-      setInvoicePreview({...current, previewHtml:customerRetailInvoiceHtml(current).replace('</style>', '.actions{display:none!important}</style>')})
+      setInvoicePreview({...current, previewHtml:customerRetailInvoiceHtml(current, result.order).replace('</style>', '.actions{display:none!important}</style>')})
     } catch (failure) { setError(failure.message) }
     finally { setBusy(false) }
   }

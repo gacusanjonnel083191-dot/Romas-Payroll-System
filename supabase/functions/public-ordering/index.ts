@@ -350,8 +350,20 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     const offset = body.offset ?? 0
     if (!bounds || !Number.isSafeInteger(offset) || offset < 0)
       return reply(400, {ok:false, message:'Choose a valid invoice delivery date.'})
+    if (body.register === 'voided') {
+      if (body.day !== 'all') return reply(400,{ok:false,message:'Use all dates for the invoice audit register.'})
+      // Match the existing owner-only invoice-removal workflow; do not return raw snapshots.
+      if (!staff.isOwner || staff.accessLevel !== 'full')
+        return reply(200,{ok:true,retailInvoices:[],hasMore:false})
+      const {data,error} = await admin.from('customer_order_retail_invoice_removals')
+        .select('id,order_id,invoice_number,result_action,reviewed_at,customer_name:invoice_snapshot->>customer_name,scheduled_at:invoice_snapshot->>scheduled_at,total:invoice_snapshot->total,fulfillment_type:invoice_snapshot->>fulfillment_type')
+        .eq('status','approved').in('result_action',['deleted','voided'])
+        .order('reviewed_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+100)
+      if (error || !data) return reply(503,{ok:false,message:'Voided online invoices could not be loaded.'})
+      return reply(200,{ok:true,retailInvoices:data.slice(0,100),hasMore:data.length>100})
+    }
     const query = admin.from('customer_order_retail_invoices')
-      .select('id,order_id,invoice_number,customer_name,scheduled_at,total,customer_orders!inner(event_preorder_id)')
+      .select('id,order_id,invoice_number,customer_name,scheduled_at,issued_at,fulfillment_type,total,customer_orders!inner(event_preorder_id,status,payment_status)')
       .eq('status','active')
       .order('scheduled_at',{ascending:false}).order('id',{ascending:false})
     if (!staff.isOwner) query.is('customer_orders.event_preorder_id',null)
