@@ -37,3 +37,18 @@ test('chat alerts match invoices, skip answered and carried-over read messages, 
   assert.deepEqual(permissions,{anon:false,signed:false,staff:true})
  }finally{await db.close()}
 })
+
+test('staff chat acknowledgement initializes its own order ID and updates only displayed customer messages', async()=>{
+ const source=await readFile(new URL('../supabase/functions/public-ordering/index.ts',import.meta.url),'utf8')
+ const branch=source.slice(source.indexOf("  if (action === 'staff-chat-badge' || action === 'staff-chat-read')"),source.indexOf("  if (action === 'staff-ordering-set')"))
+ const calls=[]
+ const query=new Proxy({maybeSingle:async()=>({data:{id:9}})}, {get(target,key){return target[key]??((...args)=>{calls.push([key,...args]);return key==='lte'?Promise.resolve({error:null}):query})}})
+ const run=new Function('action','staff','body','admin','cleanText','validRequestId','reply',`return (async()=>{${branch}})()`)
+ const reply=(status,body)=>({status,body})
+ const args=['staff-chat-read',{isOwner:true},{orderId:'test-order',lastSeenMessageId:9},{from:()=>query},s=>s,x=>x==='test-order',reply]
+ assert.deepEqual(await run(...args),{status:200,body:{ok:true}})
+ assert.ok(calls.some(c=>c[0]==='eq'&&c[1]==='order_id'&&c[2]==='test-order'))
+ assert.ok(calls.some(c=>c[0]==='lte'&&c[1]==='id'&&c[2]===9))
+ const forbidden=await run(args[0],{isOwner:false},...args.slice(2))
+ assert.equal(forbidden.status,403)
+})

@@ -1,16 +1,33 @@
-import React from 'react'
-
-const panel={border:'1px solid #d8bf7a',borderRadius:10,background:'#fff9e8',padding:'10px 14px',margin:'0 0 12px',color:'#282134',textAlign:'left'}
-const jump={border:'1px solid #d8bf7a',borderRadius:8,padding:'8px 10px',background:'#fff',color:'#442b07',fontWeight:700,cursor:'pointer',textAlign:'left'}
+import React, {useEffect,useRef} from 'react'
 import {chatText} from './chatAlerts.mjs'
-export default function OrderChatAlerts({alerts=[],onOpen,label='Chats needing attention'}) {
- if(!alerts.length)return null
- return <section style={panel} aria-label={label}>
-  <strong>{label}</strong>
-  <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:7}}>
-   {alerts.map(alert=><button type="button" key={alert.orderId||alert.eventId} style={jump} onClick={()=>onOpen(alert)}>
-    {alert.customerName||'Customer'} · {alert.invoiceNumber||alert.orderCode||`Event ${alert.eventDate||''}`} · {chatText(alert.unreadCount)}
-   </button>)}
+import './orderChatAlerts.css'
+
+export default function OrderChatAlerts({alerts=[],unreadCount=0,onOpen,onClose}) {
+ const dialog=useRef(null)
+ useEffect(()=>{
+  const node=dialog.current
+  if(!node)return
+  if(typeof node.showModal==='function')node.showModal()
+  else node.setAttribute('open','')
+  return ()=>{if(node.open&&typeof node.close==='function')node.close()}
+ },[])
+ const count=unreadCount===1?'1 unread message':`${unreadCount} unread messages`
+ return <dialog ref={dialog} id="romas-chat-inbox" className="romas-chat-inbox" aria-labelledby="romas-chat-title" onCancel={event=>{event.preventDefault();onClose()}}>
+  <header className="romas-chat-inbox__header">
+   <div><small>ROMA’S DONUTS</small><h2 id="romas-chat-title">Customer chats</h2><p>{count} in {alerts.length} {alerts.length===1?'conversation':'conversations'}</p></div>
+   <button type="button" autoFocus onClick={onClose}>Close</button>
+  </header>
+  <div className="romas-chat-inbox__body">
+   {!alerts.length?<p>{unreadCount?'Conversation details aren’t available yet. Close and reopen Chats to refresh.':'You’re all caught up.'}</p>:
+    <ul>
+    {alerts.map(alert=><li key={alert.orderId||alert.eventId}>
+     <button type="button" className="romas-chat-inbox__row" onClick={()=>onOpen(alert)}>
+      <span><strong>{alert.customerName||'Customer'}</strong>
+      <small>{alert.invoiceNumber||alert.orderCode||(alert.eventDate?`Event · ${alert.eventDate}`:'Event request')}{!alert.invoiceNumber?' · No invoice':''}</small></span>
+      <span className="romas-chat-inbox__action"><small>{chatText(alert.unreadCount)}</small><strong>{alert.invoiceNumber?'View invoice':'Open chat'} →</strong></span>
+     </button>
+    </li>)}
+    </ul>}
   </div>
- </section>
+ </dialog>
 }

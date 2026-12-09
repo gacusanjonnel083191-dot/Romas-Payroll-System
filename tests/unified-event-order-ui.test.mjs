@@ -263,3 +263,19 @@ test('an invoice with an alert opens only its own thread, never payment or an ar
   assert.equal(screen.queryByRole('button',{name:/Open chat/}),null)
  }finally{cleanup()}
 })
+
+test('chat inbox identifies matching invoices and explicitly labels requests without one',async()=>{
+ const Inbox=await component('src/customerOrders/OrderChatAlerts.jsx',source=>source.replace("import './orderChatAlerts.css'",""))
+ const invoice={orderId:'online',customerName:'Invoice customer',invoiceNumber:'RI-TEST-9',unreadCount:2}
+ const noInvoice={eventId:'closed',customerName:'Closed event',eventDate:'2026-12-16',unreadCount:1}
+ const opened=[]
+ const view=render(React.createElement(Inbox,{alerts:[invoice,noInvoice],unreadCount:3,onOpen:a=>opened.push(a),onClose:()=>opened.push('close')}))
+ try{
+  assert.ok(screen.getByRole('dialog',{name:'Customer chats'}))
+  assert.ok(screen.getByText('3 unread messages in 2 conversations'))
+  fireEvent.click(screen.getByRole('button',{name:/Invoice customer.*RI-TEST-9.*View invoice/i}))
+  fireEvent.click(screen.getByRole('button',{name:/Closed event.*No invoice.*Open chat/i}))
+  fireEvent.click(screen.getByRole('button',{name:'Close'}))
+  assert.deepEqual(opened,[invoice,noInvoice,'close'])
+ }finally{view.unmount()}
+})

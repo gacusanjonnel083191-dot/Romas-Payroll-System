@@ -1,0 +1,17 @@
+.romas-chat-trigger{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:0 0 auto;padding:7px 12px;min-height:36px;border:1px solid #e0b847;border-radius:8px;background:#fff8de;color:#76191b;font:inherit;font-size:13px;font-weight:800;white-space:nowrap;cursor:pointer}
+.romas-chat-trigger span{min-width:19px;text-align:center;border-radius:999px;padding:2px 5px;background:#a51e23;color:#fff;font-size:11px}
+.romas-chat-inbox{box-sizing:border-box;width:min(560px,calc(100% - 28px));max-height:85vh;margin:auto;padding:0;overflow:auto;border:1px solid #d9b751;border-radius:16px;background:#fffdf6;color:#1a1a2e;box-shadow:0 16px 48px #17111f55;font:inherit;text-align:left}
+.romas-chat-inbox::backdrop{background:#16162499}
+.romas-chat-inbox__header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:16px 18px;background:#861b20;color:#fff;border-bottom:4px solid #fdd412}
+.romas-chat-inbox__header h2{margin:2px 0;font-size:21px;line-height:1.2}
+.romas-chat-inbox__header p,.romas-chat-inbox__header small{margin:0;font-size:12px}
+.romas-chat-inbox__header small{color:#ffde61;font-weight:800;letter-spacing:.09em}
+.romas-chat-inbox__header button{border:1px solid #ffffff72;background:transparent;color:#fff;padding:7px 12px;border-radius:6px;font:inherit;cursor:pointer}
+.romas-chat-inbox__body{padding:14px}
+.romas-chat-inbox__body ul{padding:0;margin:0;list-style:none;display:grid;gap:8px}
+.romas-chat-inbox__row{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px;border:1px solid #eadcb7;border-radius:9px;background:#fff;color:#29151c;text-align:left;cursor:pointer;font:inherit;font-size:14px}
+.romas-chat-inbox__row:hover{background:#fffae9}
+.romas-chat-inbox__row span{display:grid;gap:4px;overflow-wrap:anywhere}
+.romas-chat-inbox__row small{font-size:12px;color:#60565c}
+.romas-chat-inbox__action{text-align:right;color:#8f191e;flex-shrink:0}
+.romas-record-card[data-chat-target='true']{outline:2px solid #d9a900;scroll-margin-top:12px}

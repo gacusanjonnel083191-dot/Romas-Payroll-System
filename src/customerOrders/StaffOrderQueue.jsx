@@ -458,9 +458,8 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       </button>}
     </section>}
     {error && <p role="alert" className="staff-error">{error}</p>}
-    <section className="staff-panel staff-retail-invoices" aria-label="Retail customer invoices">
-      <h2>Retail customer invoices <span>({retailInvoiceCount})</span></h2>
-      <p className="staff-hint">Invoices for accepted online orders are kept here, separate from reseller invoices and payment receipts.</p>
+    <details className="staff-panel staff-retail-invoices" aria-label="Retail customer invoices">
+      <summary style={{cursor:'pointer',fontWeight:800,minHeight:32}}>Retail customer invoices ({retailInvoiceCount})</summary>
       <label>Find invoice by number or customer
         <input type="search" value={invoiceSearch} onChange={event=>setInvoiceSearch(event.target.value)} placeholder="Search recent retail invoices" />
       </label>
@@ -484,7 +483,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
           <iframe title={`Retail invoice ${invoicePreview.invoice_number}`} srcDoc={invoicePreview.previewHtml} sandbox="" />
         </div>
       </div>}
-    </section>
+    </details>
     {!focusOrderId && canReviewRetailInvoices && pendingRetailInvoiceRemovals.length > 0 && <section className="staff-panel" aria-label="Retail invoice removal approvals">
       <h2>Retail invoices awaiting owner approval ({pendingRetailInvoiceRemovals.length})</h2>
       <p className="staff-hint">Cancelled orders are already excluded from the production forecast. Approve removal to delete a clean unpaid invoice or void one with payment history. The invoice snapshot remains in the audit request.</p>

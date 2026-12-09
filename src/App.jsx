@@ -7296,6 +7296,9 @@ export default function App() {
  const [eventPreOrderAlerts, setEventPreOrderAlerts] = useState({newCount:0,unreadCount:0,activeCount:0,chats:[]})
  const [orderChatAlerts,setOrderChatAlerts] = useState({unreadCount:0,chats:[]})
  const [chatFocus,setChatFocus] = useState(null)
+ const [chatInboxOpen,setChatInboxOpen] = useState(false)
+ const [chatInvoiceTarget,setChatInvoiceTarget] = useState(null)
+ const scrolledChatInvoice = useRef(null)
  const eventPreOrderAlertGeneration = useRef(0)
  const canManageEventPreOrders = Boolean(adminAuthUser?.id && adminAuthProfile?.is_active &&
    String(adminAuthProfile.auth_user_id) === String(adminAuthUser.id) &&
@@ -8507,6 +8510,16 @@ export default function App() {
   ONLINE_FORECAST_ENABLED && adminMode && !!adminAuthUser?.id && ['sales','tomorrowForecast','payablesMain'].includes(activeTab) && salesView==='deliveries',
   supabase, supabaseUrl, supabaseKey, adminAuthUser?.id
  )
+ useEffect(()=>{
+  if(!chatInvoiceTarget || activeTab!=='sales' || salesView!=='deliveries' ||
+     invoiceSearchTerm!==chatInvoiceTarget.invoiceNumber || scrolledChatInvoice.current===chatInvoiceTarget)return
+  const card=[...document.querySelectorAll('[data-online-invoice-number]')].find(node=>node.dataset.onlineInvoiceNumber===chatInvoiceTarget.invoiceNumber)
+  if(card) {
+   scrolledChatInvoice.current=chatInvoiceTarget
+   card.scrollIntoView?.({block:'center'})
+   card.focus?.({preventScroll:true})
+  }
+ },[chatInvoiceTarget,activeTab,salesView,invoiceSearchTerm,onlineInvoiceRegister.invoices])
  const currentDay = new Date().getDate()
  const showPayrollReminder = currentDay === 11 || currentDay === 26
  const [orderCutoffTick, setOrderCutoffTick] = useState(Date.now())
@@ -8571,6 +8584,8 @@ export default function App() {
    setEventPreOrderAlerts({newCount:0,unreadCount:0,activeCount:0,chats:[]})
    setOrderChatAlerts({unreadCount:0,chats:[]})
    setChatFocus(null)
+   setChatInboxOpen(false)
+   setChatInvoiceTarget(null)
    return undefined
   }
   const onVisibility = () => { if (!document.hidden) void refreshEventPreOrderAlerts() }
@@ -13914,7 +13929,8 @@ return paymentStatus!== 'paid' && !['cancelled','voided'].includes(savedStatus)
 
  function renderOnlineInvoiceCard(row, archived = false) {
   const alert=archived?null:invoiceChatAlerts.find(item=>item.orderId===row.order_id)
-  return <RetailInvoiceCard chatAlert={alert} onOpenChat={openChatAlert} key={`online:${row.id}`} invoice={row} archived={archived}
+  const isChatTarget=!archived&&invoiceSearchTerm===chatInvoiceTarget?.invoiceNumber&&row.invoice_number===chatInvoiceTarget?.invoiceNumber
+  return <RetailInvoiceCard isChatTarget={isChatTarget} chatAlert={alert} chatTarget={isChatTarget?chatInvoiceTarget:null} onOpenChat={openChatAlert} key={`online:${row.id}`} invoice={row} archived={archived}
    client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} cardStyle={cardS} buttonStyle={btnGray}
    canRecordPayments={onlineInvoiceRegister.canRecordPayments}
    onPaymentRecorded={()=>{
@@ -37892,6 +37908,24 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
   }
  }
 
+ function openChatInbox() {
+  setChatInboxOpen(true)
+  void refreshEventPreOrderAlerts()
+ }
+ function openChatDestination(alert) {
+  setChatInboxOpen(false)
+  if(!alert.invoiceNumber || !canAccess('sales')){openChatAlert(alert);return}
+  setChatFocus(null)
+  setChatInvoiceTarget(alert)
+  setInvoiceSearchTerm(alert.invoiceNumber)
+  setInvoiceFilter('all')
+  setInvoiceDayFilter(manilaInvoiceDay(alert.scheduledAt)||'all')
+  setActiveTab('sales')
+  setSalesView('deliveries')
+  setSidebarOpen(false)
+ }
+ const showHeaderChats=canManageEventPreOrders && ['customerOrders','eventPreOrders'].includes(activeTab)
+ const chatButton=(label='Chats',count=chatAlertCount)=><button type="button" className="romas-chat-trigger" aria-haspopup="dialog" onClick={openChatInbox}>{label}{count>0&&<span>{Math.min(99,count)}{count>99?'+':''}</span>}</button>
  function openChatAlert(alert) {
   const next=alert.eventId?'eventPreOrders':'customerOrders'
   if(!canAccess(next))return
@@ -37899,7 +37933,7 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
   handleTabClick(next,true)
  }
  const handleTabClick = (key,keepChatFocus=false) => {
-      if(!keepChatFocus)setChatFocus(null)
+      if(!keepChatFocus){setChatFocus(null);setChatInvoiceTarget(null)}
       if (key !== 'documents' && !canAccess(key)) {
         showToast('Your current role is not allowed to open this page.', 'red')
         return
@@ -38301,13 +38335,14 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  {/* Main Content */}
  <div className="romas-admin-main" style={{ flex:1, minWidth:0, display:isMobile&&sidebarOpen?'none':'flex', flexDirection:'column', overflow:'hidden', background:'#f0f2f5' }}>
  {/* Sub-tab Navigation Bar */}
- {visibleSubTabs.length > 1 && (
+ {(visibleSubTabs.length > 1 || showHeaderChats) && (
  isMobile ? (
  <div className="romas-mobile-page-nav" style={{ background:'#1a1a2e', borderBottom:'3px solid #FDD412', padding:'8px 10px', display:'flex', alignItems:'center', gap:'8px', flexShrink:0, boxShadow:'0 2px 10px rgba(26,26,46,0.16)' }}>
  <label htmlFor="romas-mobile-page-select" style={{ color:'#FDD412', fontSize:'10px', fontWeight:'900', letterSpacing:'0.6px', flexShrink:0 }}>PAGE</label>
  <select id="romas-mobile-page-select" aria-label={`${currentSection.label} page`} value={activeTab} onChange={e=>handleTabClick(e.target.value)} style={{ flex:1, minWidth:0, height:'38px', margin:0, padding:'0 34px 0 12px', border:'1px solid rgba(253,212,18,0.8)', borderRadius:'8px', background:'#ffffff', color:'#1a1a2e', fontSize:'13px', fontWeight:'800', fontFamily:'inherit', boxSizing:'border-box' }}>
  {visibleSubTabs.map(tab => <option key={tab.key} value={tab.key}>{tab.label}</option>)}
  </select>
+ {showHeaderChats && chatButton()}
  </div>
  ) : (
  <div className="romas-admin-tabs" style={{ background:'white', borderBottom:'3px solid #FDD412', padding:'10px 20px', display:'flex', gap:'6px', overflowX:'auto', flexShrink:0, boxShadow:'0 2px 10px rgba(26,26,46,0.05)' }}>
@@ -38316,6 +38351,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  {tab.label}
  </button>
  ))}
+ {showHeaderChats && chatButton()}
  </div>
  )
  )}
@@ -38327,7 +38363,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
 
  {/* POS MONITOR */}
  {activeTab==='posMonitor' && <PosMonitorPanel adminRole={adminRole} isOwnerRole={isOwnerRole} currentAdminLabel={currentAdminLabel} logAudit={logAudit} />}
- {['customerOrders','eventPreOrders'].includes(activeTab) && <OrderChatAlerts alerts={allChatAlerts} onOpen={openChatAlert}/>}
+ {canManageEventPreOrders && chatInboxOpen && <OrderChatAlerts alerts={allChatAlerts} unreadCount={chatAlertCount} onOpen={openChatDestination} onClose={()=>setChatInboxOpen(false)}/>}
  {activeTab==='eventPreOrders' && canManageEventPreOrders && <EventPreOrders chatFocus={chatFocus} chatAlerts={allChatAlerts} client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} enabled={EVENT_PREORDERS_ENABLED} onAlertsChange={refreshEventPreOrderAlerts} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={refreshAfterOnlinePayment} />}
  {activeTab==='customerOrders' && ONLINE_FORECAST_ENABLED && <div className="customer-order-module"><StaffOrderQueue orderKind="regular" chatFocus={chatFocus?.eventId?null:chatFocus} chatAlerts={canManageEventPreOrders?orderChatAlerts.chats:[]} onOpenChat={openChatAlert} onChatAlertsChange={refreshEventPreOrderAlerts} client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} onOrdersChange={updateCustomerOrderCount} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={refreshAfterOnlinePayment} embedded /></div>}
  {activeTab==='cartLoans' && isOwnerRole && <RollingCartLoans supabase={supabase} today={today} />}
@@ -46790,6 +46826,10 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
  <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'14px', flexWrap:'wrap', gap:'8px' }}>
  <h3 style={{ color:'#ca1b1b', margin:0, fontSize:'14px' }}> Delivery Invoices</h3>
  <div style={{ display:'flex', gap:'8px', flexWrap:'wrap' }}>
+ {canManageEventPreOrders && chatButton()}
+ {chatInvoiceTarget && invoiceSearchTerm===chatInvoiceTarget.invoiceNumber &&
+  !onlineInvoiceRegister.loading && !visibleOnlineInvoices('all').some(row=>row.invoice_number===chatInvoiceTarget.invoiceNumber) &&
+  <button type="button" className="romas-chat-trigger" onClick={()=>openChatAlert(chatInvoiceTarget)}>Open order chat</button>}
  {pendingResellerOrders.length > 0 && (
  <button style={{ background:'#f5a623', color:'white', border:'none', borderRadius:'10px', padding:'9px 14px', cursor:'pointer', fontWeight:'bold', fontSize:'12px', display:'flex', alignItems:'center', gap:'6px' }} onClick={()=>setShowOrdersPanel(!showOrdersPanel)}>
  PENDING ORDERS <span style={{ background:'white', color:'#f5a623', borderRadius:'50%', width:'18px', height:'18px', display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:'10px', fontWeight:'bold' }}>{pendingResellerOrders.length}</span>
@@ -46821,7 +46861,7 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
  </button>
  </div>
 </div>
-<OrderChatAlerts alerts={invoiceChatAlerts} onOpen={openChatAlert} label="Invoice chats needing attention (all dates)"/>
+
 {renderInvoiceDeletionApprovalCenter()}
 {/* Delivery Day Dropdown + Status Filter Tabs */}
  <div style={{ background:'#fffdf4', border:'1px solid #f5e4a3', borderRadius:'14px', padding:'12px', marginBottom:'12px' }}>

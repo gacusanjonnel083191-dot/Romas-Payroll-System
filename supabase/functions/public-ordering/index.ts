@@ -309,6 +309,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       const {data,error} = await admin.rpc('customer_order_chat_alerts')
       return error ? reply(503,{ok:false,message:'Chat alerts could not be loaded.'}) : reply(200,{ok:true,...data})
     }
+    const orderId = cleanText(body.orderId,40)
     const lastSeen = Number(body.lastSeenMessageId)
     if (!validRequestId(orderId) || !Number.isSafeInteger(lastSeen) || lastSeen<1)
       return reply(422,{ok:false,message:'Open the order chat before marking it read.'})
