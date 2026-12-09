@@ -51,3 +51,25 @@ test('App uses the existing dropdown and routes online invoices before reseller 
  assert.match(app,/records\.map\(\(\{source,row:request\}\) => \{\s*if\(source==='online'\) return renderOnlineInvoiceCard\(request,true\)/)
  assert.doesNotMatch(app,/RetailInvoicesForDeliveryDay|Pick any delivery or pickup date/)
 })
+
+test('financial dashboard breaks out website and event sales net of refunds without adding revenue twice',async()=>{
+ const {isWebsiteOrderLedgerEntry}=await import('../src/customerOrders/invoiceRegister.mjs')
+ const ledger=[
+  {customer_order_id:'regular',amount:794,status:'active',count_as_revenue:true},
+  {customer_order_id:'event',amount:1500,status:'active',count_as_revenue:true},
+  {refund_of_payment_id:'regular-sale',sales_channel:'Website Order Refund',amount:-794,status:'active',count_as_revenue:true},
+  {sales_channel:'Messenger',amount:200,status:'active',count_as_revenue:true},
+  {customer_order_id:'void-sale',amount:999,status:'void',count_as_revenue:true},
+ ]
+ const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8')
+ const helpers=app.slice(app.indexOf(' const isDailySalesOnlinePaymentRevenue'),app.indexOf(' const [arFilter,'))
+ const sums=new Function('safeNum',helpers+'\nreturn {sumDailySalesOnlineRows,sumDailySalesOnlineByBucket};')((n,d=0)=>n==null?d:Number(n))
+ const website=sums.sumDailySalesOnlineRows(ledger.filter(isWebsiteOrderLedgerEntry))
+ const onlineBefore=sums.sumDailySalesOnlineByBucket(ledger,'messenger')
+ assert.equal(website,1500)
+ assert.equal(onlineBefore-website,200)
+ assert.equal((onlineBefore-website)+website,onlineBefore)
+ assert.match(app,/onPaymentRecorded=\{refreshAfterOnlinePayment\}/)
+ assert.match(app,/function refreshAfterOnlinePayment\(\) \{[\s\S]{0,130}void loadFinancialData\(\)/)
+ assert.match(app,/Website & Event Orders/)
+})

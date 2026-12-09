@@ -182,3 +182,47 @@ test('online invoice cards fit the shared grid and keep archive cards read-only'
   assert.equal(screen.queryByRole('button',{name:'PRINT invoice'}),null)
  }finally{cleanup()}
 })
+
+test('Mark as Paid is explicit, uses the verified order and checks the saved receipt',async()=>{
+ const Card=await component('src/customerOrders/RetailInvoiceList.jsx')
+ const original=globalThis.fetch
+ const invoice={id:'invoice-1',order_id:'order-1',invoice_number:'RI-2026-ABCDEF123456',customer_name:'Test customer',
+  scheduled_at:'2026-12-21T10:00:00+08:00',fulfillment_type:'delivery',total:794,status:'active',
+  customer_orders:{status:'accepted',payment_status:'unpaid',event_preorder_id:'test-event'}}
+ const calls=[];let paid=false;let notify=0
+ globalThis.fetch=async(_,options)=>{
+  const body=JSON.parse(options.body);calls.push(body)
+  if(body.action==='staff-pay'){
+   paid=true
+   return {ok:true,json:async()=>({ok:true,saleId:'sale-1'})}
+  }
+  return {ok:true,json:async()=>({ok:true,order:{id:invoice.order_id,status:'accepted',payment_status:paid?'paid':'unpaid',
+   retailInvoice:invoice,receipt:paid?{sale_id:'sale-1',amount:794}:null}})}
+ }
+ const client={auth:{getSession:async()=>({data:{session:{access_token:'local-test-only'}}})}}
+ const make=(canRecordPayments,record=invoice)=>React.createElement(Card,{invoice:record,client,serviceUrl:'https://unit.test',
+  publishableKey:'local-test-only',canRecordPayments,onPaymentRecorded:()=>{notify++}})
+ const view=render(make(false))
+ try{
+  assert.equal(screen.queryByRole('button',{name:'Mark as Paid'}),null)
+  view.rerender(make(true))
+  fireEvent.click(screen.getByRole('button',{name:'Mark as Paid'}))
+  assert.equal(calls.length,0)
+  const submit=screen.getByRole('button',{name:'Confirm full payment'})
+  assert.equal(submit.disabled,true)
+  fireEvent.change(screen.getByLabelText('Payment method'),{target:{value:'GCash'}})
+  fireEvent.click(screen.getByRole('checkbox'))
+  assert.equal(submit.disabled,true)
+  fireEvent.change(screen.getByLabelText('Payment reference'),{target:{value:'test reference'}})
+  assert.equal(submit.disabled,true)
+  fireEvent.click(screen.getByRole('checkbox'))
+  assert.equal(submit.disabled,false)
+  fireEvent.click(submit)
+  await waitFor(()=>assert.equal(notify,1))
+  assert.deepEqual(calls.map(x=>x.action),['staff-get','staff-pay','staff-get'])
+  assert.deepEqual(calls[1],{action:'staff-pay',orderId:'order-1',paymentMethod:'GCash',referenceNumber:'test reference'})
+  view.rerender(make(true,{...invoice,customer_orders:{...invoice.customer_orders,payment_status:'paid'}}))
+  assert.equal(screen.queryByRole('button',{name:'Mark as Paid'}),null)
+  assert.ok(screen.getByRole('button',{name:'PRINT invoice'}))
+ }finally{cleanup();globalThis.fetch=original}
+})

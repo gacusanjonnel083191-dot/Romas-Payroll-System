@@ -26,7 +26,7 @@ import {
 import {summarizeAcceptedOnlineOrders} from './customerOrderForecast.js'
 import StaffOrderQueue from './customerOrders/StaffOrderQueue.jsx'
 import RetailInvoiceCard, {useRetailInvoiceRegister} from './customerOrders/RetailInvoiceList.jsx'
-import {manilaInvoiceDay,mergeInvoiceCards,onlineInvoiceMatchesStatus,sharedInvoiceDays} from './customerOrders/invoiceRegister.mjs'
+import {isWebsiteOrderLedgerEntry,manilaInvoiceDay,mergeInvoiceCards,onlineInvoiceMatchesStatus,sharedInvoiceDays} from './customerOrders/invoiceRegister.mjs'
 import {callStaffOrdering} from './customerOrders/staffApi.mjs'
 import {countActiveCustomerOrders} from './customerOrders/orderNotifications.mjs'
 import EventPreOrders from './EventPreOrders.jsx'
@@ -13920,7 +13920,14 @@ return paymentStatus!== 'paid' && !['cancelled','voided'].includes(savedStatus)
 
  function renderOnlineInvoiceCard(row, archived = false) {
   return <RetailInvoiceCard key={`online:${row.id}`} invoice={row} archived={archived}
-   client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} cardStyle={cardS} buttonStyle={btnGray} />
+   client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} cardStyle={cardS} buttonStyle={btnGray}
+   canRecordPayments={onlineInvoiceRegister.canRecordPayments}
+   onPaymentRecorded={()=>{
+    setInvoiceFilter('paid')
+    showToast('Payment recorded. Print the invoice from the Paid tab.')
+    void onlineInvoiceRegister.refresh()
+    refreshAfterOnlinePayment()
+   }} />
  }
 
  function formatInvoiceDayOption(dateKey) {
@@ -14488,6 +14495,12 @@ const normalizedBasic = readOnly ? countedBasic : await normalizePaidInvoiceRows
  if (rows.length === 0) { showToast(' No GCash / online payments to export.', 'red'); return }
  downloadTextFile(`romas-gcash-online-payments-${onlinePaymentsMonth}.csv`, rowsToCSV(rows), 'text/csv')
  showToast(' GCash / online payments CSV exported.')
+ }
+
+ function refreshAfterOnlinePayment() {
+  void loadDailySalesOnlinePayments()
+  void loadDailySales()
+  void loadFinancialData()
  }
 
  async function loadDailySalesOnlinePayments(monthKey = dailySalesOnlinePaymentsMonth) {
@@ -19476,7 +19489,7 @@ return !['cancelled','canceled','void','voided','deleted'].includes(s)
  const monthEnd = new Date(Number(financialMonth.split('-')[0]), Number(financialMonth.split('-')[1]), 0).toISOString().slice(0,10)
  const [salesRes, dailySalesOnlineRes, prodLogsRes, productionReportsRes, expensesRes, invoicesRes, returnsRes, payrollRes, employeesRes, recipeRes] = await Promise.all([
  supabase.from('daily_sales').select('*, daily_sales_items(*)').gte('sale_date', monthStart).lte('sale_date', monthEnd),
- supabase.from('daily_sales_online_payments').select('*').gte('payment_date', monthStart).lte('payment_date', monthEnd).neq('status','void'),
+ supabase.from('daily_sales_online_payments').select('*').gte('payment_date', monthStart).lt('payment_date', getNextMonthStart(financialMonth)).neq('status','void'),
  supabase.from('production_logs').select('*').gte('production_date', monthStart).lte('production_date', monthEnd),
  supabase.from('production_reports').select('*, production_report_items(*)').gte('report_date', monthStart).lte('report_date', monthEnd),
  supabase.from('daily_expenses').select('*').gte('expense_date', monthStart).lte('expense_date', monthEnd),
@@ -19499,6 +19512,7 @@ return !['cancelled','canceled','void','voided','deleted'].includes(s)
  const sales = salesRes.data || []
  const dailySalesOnlineRowsForMonth = dailySalesOnlineRes.data || []
  const onlineRevenueForMonth = sumDailySalesOnlineRows(dailySalesOnlineRowsForMonth)
+ const websiteOrderRevenue = sumDailySalesOnlineRows(dailySalesOnlineRowsForMonth.filter(isWebsiteOrderLedgerEntry))
  const onlineWalkinRevenueForMonth = sumDailySalesOnlineByBucket(dailySalesOnlineRowsForMonth, 'walkin')
  const onlineMessengerRevenueForMonth = sumDailySalesOnlineByBucket(dailySalesOnlineRowsForMonth, 'messenger')
  const prodLogs = prodLogsRes.data || []
@@ -19553,7 +19567,7 @@ return !['cancelled','canceled','void','voided','deleted'].includes(s)
  dailySalesOnlineRowsForMonth.filter(isDailySalesOnlinePaymentRevenue).forEach(row => { const date = String(row.payment_date || '').slice(0,10); if (date) salesByDayMap[date] = (salesByDayMap[date] || 0) + safeNum(row.amount,0) })
  invoices.forEach(inv => { const date = String(inv.delivery_date || '').slice(0,10); if (date) salesByDayMap[date] = (salesByDayMap[date] || 0) + safeNum(inv.total_amount,0) })
  const salesByDay = Object.entries(salesByDayMap).map(([date,revenue])=>({ date, revenue })).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')))
- setFinancialData({ totalRevenue, walkinRevenue, messengerRevenue, resellerRevenue, onlineDailySalesRevenue:onlineRevenueForMonth, onlineWalkinRevenue:onlineWalkinRevenueForMonth, onlineMessengerRevenue:onlineMessengerRevenueForMonth, baseDailySalesRevenue, totalCOGS, directProductCOGS, soldProductCOGS, productionReportCOGS, productionLogCOGS, productionLaborCOGS, operatingPayrollExpense, nonPayrollExpenses, totalExpenses, grossProfit, netProfit, grossMarginPct, netMarginPct, totalAR, overdueAR, expenseByCategory, salesByDay, salesDays:sales.length + dailySalesOnlineRowsForMonth.filter(isDailySalesOnlinePaymentRevenue).length, productionDays:prodLogs.length + productionReportsForMonth.length, cogsSource:directCOGSChoice.source, cogsMethod:directCOGSChoice.method, missingCostQty:soldProductCOGSInfo.missingCostQty + productionReportCOGSInfo.missingCostQty })
+ setFinancialData({ totalRevenue, walkinRevenue, messengerRevenue, resellerRevenue, websiteOrderRevenue:dailySalesOnlineRes.error ? null : websiteOrderRevenue, onlineDailySalesRevenue:onlineRevenueForMonth, onlineWalkinRevenue:onlineWalkinRevenueForMonth, onlineMessengerRevenue:onlineMessengerRevenueForMonth, baseDailySalesRevenue, totalCOGS, directProductCOGS, soldProductCOGS, productionReportCOGS, productionLogCOGS, productionLaborCOGS, operatingPayrollExpense, nonPayrollExpenses, totalExpenses, grossProfit, netProfit, grossMarginPct, netMarginPct, totalAR, overdueAR, expenseByCategory, salesByDay, salesDays:sales.length + dailySalesOnlineRowsForMonth.filter(isDailySalesOnlinePaymentRevenue).length, productionDays:prodLogs.length + productionReportsForMonth.length, cogsSource:directCOGSChoice.source, cogsMethod:directCOGSChoice.method, missingCostQty:soldProductCOGSInfo.missingCostQty + productionReportCOGSInfo.missingCostQty })
  } catch(e) {
  console.warn('loadFinancialData:', e)
  setFinancialData({ totalRevenue:0, walkinRevenue:0, messengerRevenue:0, resellerRevenue:0, totalCOGS:0, totalExpenses:0, grossProfit:0, netProfit:0, grossMarginPct:0, netMarginPct:0, totalAR:0, overdueAR:0, expenseByCategory:[], salesByDay:[], salesDays:0, productionDays:0 })
@@ -38327,8 +38341,8 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
 
  {/* POS MONITOR */}
  {activeTab==='posMonitor' && <PosMonitorPanel adminRole={adminRole} isOwnerRole={isOwnerRole} currentAdminLabel={currentAdminLabel} logAudit={logAudit} />}
- {activeTab==='eventPreOrders' && canManageEventPreOrders && <EventPreOrders client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} enabled={EVENT_PREORDERS_ENABLED} onAlertsChange={refreshEventPreOrderAlerts} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={()=>{loadDailySalesOnlinePayments();loadDailySales()}} />}
- {activeTab==='customerOrders' && ONLINE_FORECAST_ENABLED && <div className="customer-order-module"><StaffOrderQueue orderKind="regular" client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} onOrdersChange={updateCustomerOrderCount} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={()=>{loadDailySalesOnlinePayments();loadDailySales()}} embedded /></div>}
+ {activeTab==='eventPreOrders' && canManageEventPreOrders && <EventPreOrders client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} enabled={EVENT_PREORDERS_ENABLED} onAlertsChange={refreshEventPreOrderAlerts} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={refreshAfterOnlinePayment} />}
+ {activeTab==='customerOrders' && ONLINE_FORECAST_ENABLED && <div className="customer-order-module"><StaffOrderQueue orderKind="regular" client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} onOrdersChange={updateCustomerOrderCount} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={refreshAfterOnlinePayment} embedded /></div>}
  {activeTab==='cartLoans' && isOwnerRole && <RollingCartLoans supabase={supabase} today={today} />}
 
  {/* DASHBOARD */}
@@ -45430,11 +45444,11 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  <div style={{ background:'linear-gradient(135deg,#ca1b1b,#8b0000)', borderRadius:'16px', padding:'20px', marginBottom:'14px', color:'white' }}>
  <p style={{ color:'rgba(255,255,255,0.8)', fontSize:'11px', fontWeight:'bold', letterSpacing:'1px', margin:'0 0 8px' }}>TOTAL REVENUE {financialMonth}</p>
  <p style={{ fontSize:'36px', fontWeight:'bold', margin:'0 0 4px' }}>{php(financialData.totalRevenue)}</p>
- <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:'10px', marginTop:'12px' }}>
- {[[' Walk-in',financialData.walkinRevenue],[' Messenger / Online',financialData.messengerRevenue],[' Resellers',financialData.resellerRevenue]].map(([l,v])=>(
+ <div style={{ display:'grid', gridTemplateColumns:isMobile?'repeat(2,1fr)':'repeat(4,1fr)', gap:'10px', marginTop:'12px' }}>
+ {[['Walk-in',financialData.walkinRevenue],['Messenger / Other Online',financialData.messengerRevenue-(financialData.websiteOrderRevenue||0)],['Website & Event Orders',financialData.websiteOrderRevenue],['Resellers',financialData.resellerRevenue]].map(([l,v])=>(
  <div key={l} style={{ background:'rgba(255,255,255,0.15)', borderRadius:'8px', padding:'8px', textAlign:'center' }}>
  <p style={{ fontSize:'10px', color:'rgba(255,255,255,0.7)', margin:'0 0 4px' }}>{l}</p>
- <p style={{ fontWeight:'bold', fontSize:'14px', margin:0 }}>{php(v||0)}</p>
+ <p style={{ fontWeight:'bold', fontSize:'14px', margin:0 }}>{v === null && l==='Website & Event Orders' ? 'Unavailable' : php(v||0)}</p>
  </div>
  ))}
  </div>

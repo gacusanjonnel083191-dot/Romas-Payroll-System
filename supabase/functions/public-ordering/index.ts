@@ -370,7 +370,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     if (bounds.start && bounds.end) query.gte('scheduled_at',bounds.start).lt('scheduled_at',bounds.end)
     const {data,error} = await query.range(offset,offset+100)
     if (error || !data) return reply(503,{ok:false,message:'Online invoices could not be loaded.'})
-    return reply(200,{ok:true,retailInvoices:data.slice(0,100),hasMore:data.length>100})
+    return reply(200,{ok:true,retailInvoices:data.slice(0,100),hasMore:data.length>100,canRecordPayments:staff.accessLevel==='full'})
   }
 
   if (action === 'staff-list') {
