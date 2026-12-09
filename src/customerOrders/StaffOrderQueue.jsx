@@ -1,4 +1,5 @@
-import {useCallback, useEffect, useMemo, useState} from 'react'
+import {chatText} from './chatAlerts.mjs'
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {createClient} from '@supabase/supabase-js'
 import {callStaffOrdering} from './staffApi.mjs'
 import {ORDER_QUEUE_VIEWS, bySchedule, ordersForView, orderQueueView, finalStatusEvent} from './orderQueueViews.mjs'
@@ -62,7 +63,7 @@ function Login({client, stagingPreview}) {
   </div></main>
 }
 
-export default function StaffOrderQueue({client: providedClient = null, serviceUrl = url, publishableKey = key, embedded = false, onOrdersChange, onPaymentRecorded, onForecastChanged, orderKind = 'all', focusOrderId = null}) {
+export default function StaffOrderQueue({client: providedClient = null, serviceUrl = url, publishableKey = key, embedded = false, onOrdersChange, onPaymentRecorded, onForecastChanged, orderKind = 'all', focusOrderId = null, chatFocus = null, chatAlerts = [], onOpenChat, onChatAlertsChange}) {
   const client = useMemo(() => providedClient || (url && key ? createClient(url, key, {
     auth: {persistSession:true, autoRefreshToken:true},
   }) : null), [providedClient])
@@ -86,6 +87,15 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   const [selectedId,setSelectedId] = useState(focusOrderId || '')
   useEffect(()=>{if(focusOrderId)setSelectedId(focusOrderId)},[focusOrderId])
   const [detail,setDetail] = useState(null)
+  const chatAnchor = useRef(null)
+  const pendingChatScroll = useRef(null)
+  useEffect(()=>{
+    if(!chatFocus?.orderId)return
+    pendingChatScroll.current=chatFocus.orderId
+    setDetail(null)
+    setSelectedId(chatFocus.orderId)
+    setDetailRefresh(value=>value+1)
+  },[chatFocus])
   const [detailRefresh,setDetailRefresh] = useState(0)
   const [message,setMessage] = useState('')
   const [statusNote,setStatusNote] = useState('')
@@ -105,11 +115,31 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   const [loading,setLoading] = useState(false)
+  useEffect(()=>{
+    setMessage('');setStatusNote('');setPhoneCallConfirmed(false)
+    setDeliveryOrigin('');setDeliveryRoute(null);setRoadKm('');setRouteError('')
+    setPaymentMethod('Cash');setPaymentReference('');setPaymentConfirmed(false)
+    setRefundMethod('Cash');setRefundReference('');setRefundReason('');setRefundConfirmed(false)
+  },[selectedId])
+
   const visibleOrders = useMemo(()=>focusOrderId?orders.filter(order=>order.id===focusOrderId):ordersForView(orders,queueView),[orders,queueView,focusOrderId])
   const visibleInvoices = useMemo(()=>retailInvoices.filter(invoice => (!focusOrderId || invoice.order_id===focusOrderId) &&
     `${invoice.invoice_number} ${invoice.customer_name}`.toLowerCase().includes(invoiceSearch.trim().toLowerCase())).sort(bySchedule),[retailInvoices,invoiceSearch,focusOrderId])
   const selected = useMemo(()=>visibleOrders.find(order=>order.id===(focusOrderId||selectedId)),[visibleOrders,selectedId,focusOrderId])
-  const selectedDetail = selected && detail?.id===selected.id ? detail : null
+  const selectedDetail = (selected || chatFocus?.orderId===selectedId) && detail?.id===selectedId ? detail : null
+  const selectedAlert=chatAlerts.find(alert=>alert.orderId===selectedId)
+  useEffect(()=>{
+    if(!selectedDetail)return
+    if(chatFocus?.orderId===selectedDetail.id && !focusOrderId){
+      const view=orderQueueView(selectedDetail)
+      if(view)setQueueView(view)
+    }
+    if(pendingChatScroll.current===selectedDetail.id && chatAnchor.current){
+      pendingChatScroll.current=null
+      chatAnchor.current.scrollIntoView?.({block:'start'})
+      chatAnchor.current.focus?.({preventScroll:true})
+    }
+  },[selectedDetail?.id,chatFocus,focusOrderId])
   const routeOrderId = selectedDetail?.id
   const routeEligible = selectedDetail?.fulfillment_type==='delivery' && selectedDetail?.status==='pending_confirmation' && !selectedDetail?.event_preorder_id
   const voidEvent = finalStatusEvent(selectedDetail)
@@ -151,14 +181,14 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       setAutomaticDeliveryQuoteAvailable(result.automaticDeliveryQuoteAvailable===true)
       setSelectedId(current=>{
         const nextOrders = focusOrderId?result.orders.filter(order=>order.id===focusOrderId):ordersForView(result.orders,queueView)
-        return focusOrderId || (nextOrders.some(order=>order.id===current) ? current : '')
+        return focusOrderId || (chatFocus?.orderId===current || nextOrders.some(order=>order.id===current) ? current : '')
       })
       setDetail(null)
       setDetailRefresh(current=>current+1)
       setError('')
     } catch (failure) { setError(failure.message) }
     finally { setLoading(false) }
-  },[request,onOrdersChange,queueView,focusOrderId])
+  },[request,onOrdersChange,queueView,focusOrderId,chatFocus])
 
   useEffect(()=>{
     if(!session)return undefined
@@ -340,8 +370,21 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
     try {
       await request('staff-message',{orderId:detail.id,message:message.trim()})
       setMessage('')
+      void onChatAlertsChange?.()
       const result = await request('staff-get',{orderId:detail.id})
       setDetail(result.order)
+    } catch(failure){setError(failure.message)}
+    finally{setBusy(false)}
+  }
+
+  async function markOrderChatRead() {
+    if (!selectedDetail || busy || !selectedAlert) return
+    const lastSeen = Math.max(0,...selectedDetail.messages.filter(item=>item.sender==='customer').map(item=>Number(item.id)))
+    if (!lastSeen) return
+    setBusy(true)
+    try {
+      await request('staff-chat-read',{orderId:selectedDetail.id,lastSeenMessageId:lastSeen})
+      void onChatAlertsChange?.()
     } catch(failure){setError(failure.message)}
     finally{setBusy(false)}
   }
@@ -423,13 +466,14 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       </label>
       {retailInvoiceCount > retailInvoices.length && <p className="staff-hint">Showing the latest {retailInvoices.length} invoices.</p>}
       <div className="staff-retail-invoice-list">
-        {visibleInvoices.length ? visibleInvoices.map(invoice=><div className="staff-retail-invoice-row" key={invoice.id}>
+        {visibleInvoices.length ? visibleInvoices.map(invoice=>{const alert=chatAlerts.find(item=>item.orderId===invoice.order_id);return <div className="staff-retail-invoice-row" key={invoice.id}>
           <div className="staff-retail-invoice-summary"><strong>{invoice.invoice_number}</strong><span>{invoice.customer_name}</span><span>{when(invoice.scheduled_at)}</span><strong>{money(invoice.total)}</strong></div>
           <div className="staff-retail-invoice-actions">
+            {alert && onOpenChat && <button type="button" disabled={busy} onClick={()=>onOpenChat(alert)}>Open chat · {chatText(alert.unreadCount)}</button>}
             <button type="button" disabled={busy} onClick={()=>void openRetailInvoice(invoice)}>View invoice</button>
             <button type="button" disabled={busy} onClick={()=>void printRetailInvoice(invoice)}>PRINT invoice</button>
           </div>
-        </div>) : <p className="staff-hint">{invoiceSearch?'No matching invoice in the recent list.':'No active retail invoices yet.'}</p>}
+        </div>}) : <p className="staff-hint">{invoiceSearch?'No matching invoice in the recent list.':'No active retail invoices yet.'}</p>}
       </div>
       {invoicePreview && <div className="staff-invoice-overlay" role="presentation" onClick={()=>setInvoicePreview(null)}>
         <div className="staff-invoice-dialog" role="dialog" aria-modal="true" aria-label={`Retail invoice ${invoicePreview.invoice_number}`} onClick={event=>event.stopPropagation()}>
@@ -466,13 +510,14 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
         {visibleOrders.map(order=><button className={selectedId===order.id?'selected':''} key={order.id} onClick={()=>{setDetail(null);setPhoneCallConfirmed(false);setDeliveryOrigin('');setDeliveryRoute(null);setRoadKm('');setRouteError('');setPaymentConfirmed(false);setPaymentReference('');setRefundConfirmed(false);setRefundReference('');setRefundReason('');setSelectedId(order.id);setDetailRefresh(current=>current+1)}}>
           <strong>{order.order_code}</strong><span>{order.status.replaceAll('_',' ')}</span>
           <small>{order.customer_name} · {when(order.scheduled_at)}</small>
+          {chatAlerts.some(alert=>alert.orderId===order.id)&&<strong style={{color:'#861822'}}>{chatText(chatAlerts.find(alert=>alert.orderId===order.id).unreadCount)}</strong>}
           <small>{order.fulfillment_type} · {order.fulfillment_type==='delivery'&&!order.delivery_quoted_at?'Fee pending':money(order.total)}</small>
         </button>)}
       </section>
       {selectedId && <div className="staff-order-detail-overlay" role="presentation" onClick={closeSelectedOrder}>
       <section className="staff-panel staff-detail" role="dialog" aria-modal="true" aria-label="Selected order" onClick={event=>event.stopPropagation()}>
         <button type="button" className="staff-detail-close" onClick={closeSelectedOrder}>Close order</button>
-        {!selectedDetail ? <p>{selected?'Loading order…':'Select an order.'}</p> : <>
+        {!selectedDetail ? <p>{selected||chatFocus?.orderId===selectedId?'Loading order…':'Select an order.'}</p> : <>
           <div className="staff-title"><h2>{selectedDetail.order_code}</h2><span>{selectedDetail.status.replaceAll('_',' ')}</span></div>
           {selectedDetail.retailInvoice?.status === 'active' && <button type="button" className="staff-invoice-shortcut" disabled={busy} onClick={()=>void printRetailInvoice(selectedDetail.retailInvoice)}>PRINT retail invoice {selectedDetail.retailInvoice.invoice_number}</button>}
           {voidEvent && <p className="staff-void-audit" role="status"><strong>{selectedDetail.status==='cancelled'?'Cancelled':selectedDetail.status==='voided'?'Voided':'Declined'} by {voidEvent.actor_name || (voidEvent.actor==='customer'?'Customer':'System')}</strong> on {when(voidEvent.created_at)}{voidEvent.note?` · ${voidEvent.note}`:''}. Full activity appears in Order history below.</p>}
@@ -563,7 +608,8 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
             <strong>{event.actor_name || (event.actor==='customer'?'Customer':'System')}</strong> <small>{when(event.created_at)}</small>
             <p>{event.old_status && event.old_status!==event.new_status ? `${event.old_status.replaceAll('_',' ')} → ` : ''}{event.new_status.replaceAll('_',' ')}{event.note ? ` · ${event.note}` : ''}</p>
           </div>)}</div>
-          <h3>Order chat</h3>
+          <h3 ref={chatAnchor} tabIndex={-1}>Order chat{selectedAlert?` · ${chatText(selectedAlert.unreadCount)}`:''}</h3>
+          {selectedAlert && accessLevel==='full' && <button type="button" onClick={()=>void markOrderChatRead()} disabled={busy}>Mark chat read</button>}
           <div className="staff-messages">{detail.messages.map(item=><div key={item.id}>
             <strong>{item.sender==='staff'?'Roma’s team':'Customer'}</strong> <small>{when(item.created_at)}</small>
             <p>{item.body}</p>

@@ -296,11 +296,27 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     return error ? reply(503, {ok:false, message:'Message could not be saved.'}) : reply(200, {ok:true})
   }
 
-  if (!['staff-list','staff-retail-invoices','staff-get','staff-status','staff-phone-confirm','staff-message','staff-pay','staff-refund','staff-forecast','staff-ordering-set','staff-delivery-route','staff-delivery-quote','staff-invoice-review'].includes(action)) return reply(400, {ok:false, message:'Unknown action.'})
+  if (!['staff-list','staff-retail-invoices','staff-get','staff-status','staff-phone-confirm','staff-message','staff-pay','staff-refund','staff-forecast','staff-ordering-set','staff-delivery-route','staff-delivery-quote','staff-invoice-review','staff-chat-badge','staff-chat-read'].includes(action)) return reply(400, {ok:false, message:'Unknown action.'})
   const staff = await staffIdentity(admin, request)
   if (!staff) return reply(403, {ok:false, message:'Authorized ordering staff only.'})
   if (!canPerformStaffAction(staff.accessLevel, action)) {
     return reply(403, {ok:false, message:'Your customer-order access is view only.'})
+  }
+
+  if (action === 'staff-chat-badge' || action === 'staff-chat-read') {
+    if (!staff.isOwner) return reply(403, {ok:false,message:'Owner access is required for chat alerts.'})
+    if (action === 'staff-chat-badge') {
+      const {data,error} = await admin.rpc('customer_order_chat_alerts')
+      return error ? reply(503,{ok:false,message:'Chat alerts could not be loaded.'}) : reply(200,{ok:true,...data})
+    }
+    const lastSeen = Number(body.lastSeenMessageId)
+    if (!validRequestId(orderId) || !Number.isSafeInteger(lastSeen) || lastSeen<1)
+      return reply(422,{ok:false,message:'Open the order chat before marking it read.'})
+    const seen = await admin.from('customer_order_messages').select('id').eq('order_id',orderId).eq('id',lastSeen).eq('sender','customer').maybeSingle()
+    if (seen.error || !seen.data) return reply(409,{ok:false,message:'Refresh the chat and try again.'})
+    const {error} = await admin.from('customer_order_messages').update({read_by_staff_at:new Date().toISOString()})
+      .eq('order_id',orderId).eq('sender','customer').is('read_by_staff_at',null).lte('id',lastSeen)
+    return error ? reply(503,{ok:false,message:'Chat could not be marked read.'}) : reply(200,{ok:true})
   }
 
   if (action === 'staff-ordering-set') {

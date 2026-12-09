@@ -3,6 +3,7 @@ import {EVENT_OCCASIONS, eventOccasionLabel, eventTiersForOccasion, eventMenuRef
 import catalog from '../supabase/functions/public-ordering/event-package-catalog.json'
 import { callStaffOrdering } from './customerOrders/staffApi.mjs'
 import './evPreorders.css'
+import {chatText} from './customerOrders/chatAlerts.mjs'
 import StaffOrderQueue from './customerOrders/StaffOrderQueue.jsx'
 import EventOrderActions from './EventOrderActions.jsx'
 import {EVENT_QUEUE_VIEWS,eventQueueStatus,orderQueueView,ordersForView} from './customerOrders/orderQueueViews.mjs'
@@ -83,13 +84,14 @@ function Planner() {
  </div>
 }
 
-export default function EventPreOrders({client,serviceUrl,publishableKey, enabled, onAlertsChange, onForecastChanged, onPaymentRecorded}) {
+export default function EventPreOrders({client,serviceUrl,publishableKey, enabled, onAlertsChange, onForecastChanged, onPaymentRecorded, chatFocus, chatAlerts=[]}) {
  const [view,setView]=useState(enabled?'inbox':'planner')
  const [queueView,setQueueView]=useState('pending')
  const [orders,setOrders]=useState([]),[origins,setOrigins]=useState([]),[detail,setDetail]=useState(null)
  const [selectedId,setSelectedId]=useState(null),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false)
  const [error,setError]=useState(''),[notice,setNotice]=useState('')
  const [staffNote,setStaffNote]=useState(''),[chat,setChat]=useState('')
+ const legacyChatRef=useRef(null)
  const selected=useRef(null),loadGeneration=useRef(0),listGeneration=useRef(0),actionBusy=useRef(false)
  const call=useCallback((action,data={})=>callStaffOrdering(client,serviceUrl,publishableKey,action,data),[client,serviceUrl,publishableKey])
  const list=useCallback(async()=>{
@@ -118,7 +120,7 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
   return ()=>{active=false;++listGeneration.current;window.clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility)}
  },[enabled,view,list])
 
- async function choose(id) {
+ const choose=useCallback(async (id,fromAlert=false) => {
   selected.current=id;setSelectedId(id);setDetail(null);setLoading(true);setError('');setNotice('')
   setStaffNote('');setChat('')
   const token=++loadGeneration.current
@@ -126,9 +128,22 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
    const r=await call('event-staff-get',{orderId:id})
    if(token!==loadGeneration.current||selected.current!==id)return
    setDetail(r);setStaffNote(r.order.staff_note||'')
+   if(fromAlert){
+    const next=orderQueueView({...r.order,linked_order:r.linkedOrder},{event:true})
+    if(next)setQueueView(next)
+   }
   }catch(e){if(selected.current===id&&token===loadGeneration.current)setError(e.message)}
   finally{if(selected.current===id&&token===loadGeneration.current)setLoading(false)}
- }
+ },[call])
+ useEffect(()=>{
+  if(!enabled||!chatFocus?.eventId)return
+  setView('inbox')
+  void choose(chatFocus.eventId,true)
+ },[enabled,chatFocus,choose])
+ useEffect(()=>{
+  if(chatFocus?.eventId===detail?.order?.id && !chatFocus?.orderId && legacyChatRef.current)
+   legacyChatRef.current.scrollIntoView?.({block:'start'})
+ },[loading,detail?.order?.id,chatFocus])
  async function run(action,payload,done,onSuccess) {
   const id=selected.current
   if(actionBusy.current||!id)return
@@ -184,11 +199,12 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
      <nav className="evpo-queue-tabs" aria-label="Event order status views">
       {EVENT_QUEUE_VIEWS.filter(tab=>tab.id!=='closed'||queueView==='closed'||ordersForView(orders,'closed',{event:true}).length>0).map(tab=>
        <button key={tab.id} type="button" aria-pressed={queueView===tab.id} disabled={busy}
-        onClick={()=>chooseView(tab.id)}>{tab.label} ({ordersForView(orders,tab.id,{event:true}).length})</button>)}
+        onClick={()=>chooseView(tab.id)}>{tab.label} ({ordersForView(orders,tab.id,{event:true}).length}){ordersForView(orders,tab.id,{event:true}).some(o=>chatAlerts.some(a=>a.eventId===o.id))?' · !':''}</button>)}
      </nav>
      {orders.length===75&&<p className="evpo-muted">Showing the latest 75 event requests.</p>}
      {visibleOrders.length?visibleOrders.map(o=><button type="button" key={o.id} className="evpo-request" aria-pressed={o.id===selectedId} onClick={()=>void choose(o.id)} disabled={busy}>
       <strong>{o.customer_name}</strong><span>{eventOccasionLabel(o.occasion)} · {o.event_date}</span><small>{o.guest_count} guests · {labels[eventQueueStatus(o)]||eventQueueStatus(o)}</small>
+      {chatAlerts.filter(a=>a.eventId===o.id).map(a=><span key={a.orderId||a.eventId} className="evpo-tag">{chatText(a.unreadCount)}</span>)}
       {!o.reviewed_at&&o.status==='requested'&&<span className="evpo-tag">New request</span>}
      </button>):<p className="evpo-muted">No event orders in this view.</p>}
     </aside>
@@ -208,10 +224,10 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
       <section className="evpo-card"><h3>Staff-only note</h3><p className="evpo-muted">Internal note, not shown to the customer.</p>
        <form onSubmit={e=>{e.preventDefault();void run('event-staff-note',{note:staffNote},'Staff note saved.')}}><label>Internal note<textarea rows="3" maxLength={700} value={staffNote} onChange={e=>setStaffNote(e.target.value)}/></label><button type="submit" disabled={busy}>Save staff note</button></form>
       </section>
-      {order.customer_order_id&&<div className="customer-order-module"><StaffOrderQueue key={order.customer_order_id} client={client} serviceUrl={serviceUrl} publishableKey={publishableKey} embedded orderKind="event" focusOrderId={order.customer_order_id} onOrdersChange={onAlertsChange} onForecastChanged={linkedChange} onPaymentRecorded={onPaymentRecorded}/></div>}
-      {!order.customer_order_id&&<section className="evpo-card"><div className="evpo-between"><h3>Private order chat</h3><button type="button" className="evpo-secondary" disabled={busy} onClick={()=>void run('event-staff-chat-read',{},'Chat marked as read.')}>Mark chat read</button></div>
-       <div className="evpo-messages" aria-live="polite">{detail.messages?.length?detail.messages.map(m=><p key={m.id}><strong>{m.sender==='staff'?'Roma’s Donuts':'Customer'}</strong> <small>{dateTime(m.created_at)}</small><br/>{m.body}</p>):<p>No messages yet.</p>}</div>
-       {!closedStatuses.has(order.status)&&<form onSubmit={e=>{e.preventDefault();if(chat.trim())void run('event-staff-message',{message:chat.trim()},'Reply sent.',()=>setChat(''))}}>
+      {order.customer_order_id&&<div className="customer-order-module"><StaffOrderQueue key={order.customer_order_id} client={client} serviceUrl={serviceUrl} publishableKey={publishableKey} embedded orderKind="event" chatFocus={chatFocus?.orderId===order.customer_order_id?chatFocus:null} chatAlerts={chatAlerts} onChatAlertsChange={onAlertsChange} focusOrderId={order.customer_order_id} onOrdersChange={onAlertsChange} onForecastChanged={linkedChange} onPaymentRecorded={onPaymentRecorded}/></div>}
+      {(!order.customer_order_id||chatAlerts.some(a=>a.eventId===order.id&&!a.orderId))&&<section ref={legacyChatRef} className="evpo-card"><div className="evpo-between"><h3>{order.customer_order_id?'Original event request chat':'Private order chat'}</h3><button type="button" className="evpo-secondary" disabled={busy} onClick={()=>void run('event-staff-chat-read',{},'Chat marked as read.')}>Mark chat read</button></div>
+       <div className="evpo-messages" aria-live="polite">{(detail.originalMessages??detail.messages)?.length?(detail.originalMessages??detail.messages).map(m=><p key={m.id}><strong>{m.sender==='staff'?'Roma’s Donuts':'Customer'}</strong> <small>{dateTime(m.created_at)}</small><br/>{m.body}</p>):<p>No messages yet.</p>}</div>
+       {!order.customer_order_id&&!closedStatuses.has(order.status)&&<form onSubmit={e=>{e.preventDefault();if(chat.trim())void run('event-staff-message',{message:chat.trim()},'Reply sent.',()=>setChat(''))}}>
         <label>Reply to customer<textarea rows="2" maxLength={500} required value={chat} onChange={e=>setChat(e.target.value)}/></label><button type="submit" disabled={busy||!chat.trim()}>Send reply</button></form>}
       </section>}
      </>}

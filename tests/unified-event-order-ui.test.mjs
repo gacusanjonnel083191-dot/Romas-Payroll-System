@@ -213,7 +213,7 @@ test('Mark as Paid is explicit, uses the verified order and checks the saved rec
   fireEvent.change(screen.getByLabelText('Payment method'),{target:{value:'GCash'}})
   fireEvent.click(screen.getByRole('checkbox'))
   assert.equal(submit.disabled,true)
-  fireEvent.change(screen.getByLabelText('Payment reference'),{target:{value:'test reference'}})
+  fireEvent.change(screen.getByLabelText('Reference number'),{target:{value:'test reference'}})
   assert.equal(submit.disabled,true)
   fireEvent.click(screen.getByRole('checkbox'))
   assert.equal(submit.disabled,false)
@@ -225,4 +225,41 @@ test('Mark as Paid is explicit, uses the verified order and checks the saved rec
   assert.equal(screen.queryByRole('button',{name:'Mark as Paid'}),null)
   assert.ok(screen.getByRole('button',{name:'PRINT invoice'}))
  }finally{cleanup();globalThis.fetch=original}
+})
+
+test('closed event alert jumps straight to the chat even outside the recent queue',async()=>{
+ const Queue=await component('src/EventPreOrders.jsx',source=>source
+  .replace("import './evPreorders.css'","")
+  .replace("import catalog from '../supabase/functions/public-ordering/event-package-catalog.json'","import catalog from '../supabase/functions/public-ordering/event-package-catalog.json' with {type:'json'}")
+  .replace("import StaffOrderQueue from './customerOrders/StaffOrderQueue.jsx'","const StaffOrderQueue=()=>null")
+  .replace("import EventOrderActions from './EventOrderActions.jsx'","const EventOrderActions=()=>null"))
+ const previous=globalThis.fetch,calls=[]
+ const order={id:'legacy',status:'closed',closed_action:'cancelled',customer_name:'Synthetic closed request',occasion:'Wedding',event_date:'2026-12-16',guest_count:40}
+ globalThis.fetch=async(_url,options)=>{
+  const payload=JSON.parse(options.body);calls.push(payload)
+  return {ok:true,json:async()=>payload.action==='event-staff-list'?{ok:true,orders:[],origins:[]}:{ok:true,order,linkedOrder:null,messages:[{id:1,sender:'customer',body:'Closed request chat',created_at:'2026-12-08T10:00:00Z'}]}}
+ }
+ const client={auth:{getSession:async()=>({data:{session:{access_token:'local-test-only'}}})}}
+ render(React.createElement(Queue,{client,serviceUrl:'http://localhost',publishableKey:'local-test-only',enabled:true,chatFocus:{eventId:order.id}}))
+ try{
+  await waitFor(()=>assert.ok(screen.getByText('Closed request chat')))
+  assert.match(screen.getByRole('button',{name:/^Cancelled/}).getAttribute('aria-pressed'),/^true$/)
+  assert.equal(calls.find(call=>call.action==='event-staff-get').orderId,order.id)
+  assert.equal(calls.some(call=>call.action==='event-staff-chat-read'),false)
+ }finally{cleanup();globalThis.fetch=previous}
+})
+
+test('an invoice with an alert opens only its own thread, never payment or an archive',async()=>{
+ const Card=await component('src/customerOrders/RetailInvoiceList.jsx')
+ const calls=[]
+ const invoice={id:'a',order_id:'linked',invoice_number:'RI-ALERT',total:400}
+ const alert={orderId:'linked',eventId:'event',unreadCount:2}
+ const make=archived=>React.createElement(Card,{invoice,chatAlert:alert,onOpenChat:x=>calls.push(x),archived})
+ const view=render(make(false))
+ try{
+  fireEvent.click(screen.getByRole('button',{name:'Open chat · 2 unread chats'}))
+  assert.deepEqual(calls,[alert])
+  view.rerender(make(true))
+  assert.equal(screen.queryByRole('button',{name:/Open chat/}),null)
+ }finally{cleanup()}
 })

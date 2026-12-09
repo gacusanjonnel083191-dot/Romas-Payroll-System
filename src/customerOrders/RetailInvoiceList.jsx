@@ -1,3 +1,4 @@
+import {chatText} from './chatAlerts.mjs'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {callStaffOrdering} from './staffApi.mjs'
 import {downloadRetailInvoiceWord} from './retailInvoiceWord.mjs'
@@ -50,7 +51,7 @@ export function useRetailInvoiceRegister(enabled, client, serviceUrl, publishabl
   return {...state,refresh}
 }
 
-export default function RetailInvoiceCard({invoice,client,serviceUrl,publishableKey,cardStyle,buttonStyle,archived=false,canRecordPayments=false,onPaymentRecorded}) {
+export default function RetailInvoiceCard({invoice,client,serviceUrl,publishableKey,cardStyle,buttonStyle,archived=false,canRecordPayments=false,onPaymentRecorded,chatAlert,onOpenChat}) {
   const [printing,setPrinting]=useState(false)
   const [error,setError]=useState('')
   const [showPayment,setShowPayment]=useState(false)
@@ -122,6 +123,7 @@ export default function RetailInvoiceCard({invoice,client,serviceUrl,publishable
     </div>
     <span style={{color:'#254c71',background:'#e9f1f9',borderRadius:8,padding:'3px 7px',fontSize:10,fontWeight:800}}>ONLINE ORDER</span>
     {!archived && <button type="button" onClick={print} disabled={printing||recording||showPayment} style={{...buttonStyle,width:'auto',marginLeft:8}}>{printing?'Preparing…':'PRINT invoice'}</button>}
+    {chatAlert && !archived && <button type="button" onClick={()=>onOpenChat?.(chatAlert)} style={{...buttonStyle,width:'auto',marginLeft:8,background:'#ffe7a3',color:'#442b07'}}>Open chat · {chatText(chatAlert.unreadCount)}</button>}
     {eligible && !showPayment && <button type="button" onClick={()=>{setError('');setShowPayment(true)}} disabled={printing} style={{...buttonStyle,width:'auto',marginLeft:8,background:'#216d42',color:'#fff'}}>Mark as Paid</button>}
     {eligible && showPayment && <form onSubmit={recordPayment} aria-label="Confirm received payment" style={{marginTop:10,padding:10,border:'1px solid #b9d3c3',borderRadius:8,display:'grid',gap:10,textAlign:'left'}}>
       <strong>Record full payment of {money(invoice.total)}</strong>

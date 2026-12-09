@@ -73,10 +73,16 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
  if(action==='event-staff-badge'){
   const [unreviewed,unread,active]=await Promise.all([
    admin.from(TABLE).select('id',{count:'exact',head:true}).is('reviewed_at',null).eq('status','requested'),
-   admin.from(CHAT).select('id',{count:'exact',head:true}).eq('sender','customer').is('read_by_staff_at',null),
+   admin.from(CHAT).select('preorder_id,event:event_preorders!inner(id,customer_name,event_date)',{count:'exact'}).eq('sender','customer').is('read_by_staff_at',null).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(200),
    admin.from(TABLE).select('status,linked_order:customer_orders!event_preorders_customer_order_id_fkey(status)').neq('status','closed').limit(1001),
   ])
-  return unreviewed.error||unread.error||active.error||active.data?.length>1000?fail(503,'Could not refresh event alerts.'):ok({newCount:unreviewed.count||0,unreadCount:unread.count||0,activeCount:(active.data||[]).filter(o=>!['completed','cancelled','declined'].includes(o.linked_order?.status)).length})
+  const threadAlerts=new Map()
+  for(const row of unread.data||[]){
+   const alert=threadAlerts.get(row.preorder_id)
+   if(alert)alert.unreadCount+=1
+   else if(row.event)threadAlerts.set(row.preorder_id,{eventId:row.preorder_id,customerName:row.event.customer_name,eventDate:row.event.event_date,unreadCount:1})
+  }
+  return unreviewed.error||unread.error||active.error||active.data?.length>1000?fail(503,'Could not refresh event alerts.'):ok({newCount:unreviewed.count||0,unreadCount:unread.count||0,chats:[...threadAlerts.values()],activeCount:(active.data||[]).filter(o=>!['completed','cancelled','declined'].includes(o.linked_order?.status)).length})
  }
  if(action==='event-staff-list'){
   const [{data,error},origins]=await Promise.all([
@@ -154,6 +160,10 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
    ?await admin.from('customer_order_messages').select(MSG).eq('order_id',linked.id).order('created_at',{ascending:false}).limit(150)
    :await admin.from(CHAT).select(MSG).eq('preorder_id',id).order('created_at',{ascending:false}).limit(150)
   if(messages.error)return fail(503,'Could not load the order chat.')
+  const original=linked&&!customer
+   ?await admin.from(CHAT).select(MSG).eq('preorder_id',id).order('created_at',{ascending:false}).limit(150)
+   :null
+  if(original?.error)return fail(503,'Could not load the original event chat.')
   let closedAction=null
   if(!customer&&order.status==='closed'&&!linked){
    const audit=await admin.from('event_preorder_status_events').select('action').eq('preorder_id',id)
@@ -161,7 +171,7 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
    if(audit.error)return fail(503,'Could not load the event closure status.')
    closedAction=audit.data?.action||null
   }
-  return ok({order:{...order,effective_status:linked?.status||order.status,...(customer?{}:{closed_action:closedAction})},linkedOrder:linked,messages:(messages.data||[]).reverse()})
+  return ok({order:{...order,effective_status:linked?.status||order.status,...(customer?{}:{closed_action:closedAction})},linkedOrder:linked,messages:(messages.data||[]).reverse(),...(original?{originalMessages:(original.data||[]).reverse()}:{})})
  }
  if(action==='event-message'||action==='event-staff-message'){
   const message=cleanText(body.message,500)

@@ -30,6 +30,7 @@ import {isWebsiteOrderLedgerEntry,manilaInvoiceDay,mergeInvoiceCards,onlineInvoi
 import {callStaffOrdering} from './customerOrders/staffApi.mjs'
 import {countActiveCustomerOrders} from './customerOrders/orderNotifications.mjs'
 import EventPreOrders from './EventPreOrders.jsx'
+import OrderChatAlerts from './customerOrders/OrderChatAlerts.jsx'
 import './customerOrders/embedded.css'
 import { Component, Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { jsPDF } from 'jspdf'
@@ -7195,22 +7196,6 @@ const printCSS = `
 export default function App() {
   useEffect(() => {
     if (typeof document === 'undefined') return
-    if (document.getElementById('payables-main-blink-style')) return
-    const style = document.createElement('style')
-    style.id = 'payables-main-blink-style'
-    style.textContent = '@keyframes payablesMainBlink{0%,100%{background:#ca1b1b;color:#fff;box-shadow:0 0 0 rgba(253,212,18,0)}50%{background:#fdd412;color:#1a1a2e;box-shadow:0 0 18px rgba(253,212,18,.95)}}'
-    document.head.appendChild(style)
-  }, [])
-  useEffect(() => {
-    if (typeof document === 'undefined') return
-    if (document.getElementById('payables-sidebar-blink-style')) return
-    const style = document.createElement('style')
-    style.id = 'payables-sidebar-blink-style'
-    style.textContent = '@keyframes payablesSidebarBlink{0%,100%{background:#ca1b1b;color:#fff;box-shadow:0 0 0 rgba(253,212,18,0)}50%{background:#fdd412;color:#1a1a2e;box-shadow:0 0 18px rgba(253,212,18,.95)}}'
-    document.head.appendChild(style)
-  }, [])
-  useEffect(() => {
-    if (typeof document === 'undefined') return
     if (document.getElementById('credit-risk-flash-style')) return
     const style = document.createElement('style')
     style.id = 'credit-risk-flash-style'
@@ -7308,21 +7293,30 @@ export default function App() {
  const [adminAuthUser, setAdminAuthUser] = useState(null)
  const [adminAuthProfile, setAdminAuthProfile] = useState(null)
  const [customerOrderCount, setCustomerOrderCount] = useState(0)
- const [eventPreOrderAlerts, setEventPreOrderAlerts] = useState({newCount:0,unreadCount:0,activeCount:0})
+ const [eventPreOrderAlerts, setEventPreOrderAlerts] = useState({newCount:0,unreadCount:0,activeCount:0,chats:[]})
+ const [orderChatAlerts,setOrderChatAlerts] = useState({unreadCount:0,chats:[]})
+ const [chatFocus,setChatFocus] = useState(null)
  const eventPreOrderAlertGeneration = useRef(0)
  const canManageEventPreOrders = Boolean(adminAuthUser?.id && adminAuthProfile?.is_active &&
    String(adminAuthProfile.auth_user_id) === String(adminAuthUser.id) &&
    normalizeAdminRole(adminRole) === 'owner' && getAdminAuthRoles(adminAuthProfile).includes('owner'))
  const refreshEventPreOrderAlerts = useCallback(async () => {
-  if (!EVENT_PREORDERS_ENABLED || !adminMode || !canManageEventPreOrders) return
+  if (!adminMode || !canManageEventPreOrders) return
   const generation = ++eventPreOrderAlertGeneration.current
-  try {
-   const badge = await callStaffOrdering(supabase,supabaseUrl,supabaseKey,'event-staff-badge')
-   if (generation === eventPreOrderAlertGeneration.current) {
-    setEventPreOrderAlerts({newCount:Math.max(0,Number(badge.newCount)||0),unreadCount:Math.max(0,Number(badge.unreadCount)||0),activeCount:Math.max(0,Number(badge.activeCount)||0)})
-   }
-  } catch { /* The inbox can report errors. Preserve the last verified alert count. */ }
+  const [event,online] = await Promise.allSettled([
+   EVENT_PREORDERS_ENABLED ? callStaffOrdering(supabase,supabaseUrl,supabaseKey,'event-staff-badge') : null,
+   callStaffOrdering(supabase,supabaseUrl,supabaseKey,'staff-chat-badge'),
+  ])
+  if (generation !== eventPreOrderAlertGeneration.current) return
+  if (event.status==='fulfilled' && event.value) {
+   const badge=event.value
+   setEventPreOrderAlerts({newCount:Math.max(0,Number(badge.newCount)||0),unreadCount:Math.max(0,Number(badge.unreadCount)||0),activeCount:Math.max(0,Number(badge.activeCount)||0),chats:badge.chats||[]})
+  }
+  if (online.status==='fulfilled') setOrderChatAlerts({unreadCount:Math.max(0,Number(online.value.unreadCount)||0),chats:online.value.chats||[]})
  }, [adminMode,canManageEventPreOrders,adminAuthUser?.id])
+ const allChatAlerts = canManageEventPreOrders ? [...eventPreOrderAlerts.chats,...orderChatAlerts.chats] : []
+ const invoiceChatAlerts = allChatAlerts.filter(alert=>alert.invoiceNumber)
+ const chatAlertCount = canManageEventPreOrders ? eventPreOrderAlerts.unreadCount+orderChatAlerts.unreadCount : 0
  const updateCustomerOrderCount = useCallback(orders => setCustomerOrderCount(countActiveCustomerOrders(orders)), [])
  const [returnsMonitorData, setReturnsMonitorData] = useState(null)
  const [returnsMonitorLoading, setReturnsMonitorLoading] = useState(false)
@@ -7986,8 +7980,6 @@ export default function App() {
  const [companyPayables, setCompanyPayables] = useState([])
  const [companyPayablesLoading, setCompanyPayablesLoading] = useState(false)
  const [companyPayablesError, setCompanyPayablesError] = useState('')
-  const [payablesAlertSeenKey, setPayablesAlertSeenKey] = useState('')
-  const [payablesBlinkSeenKey, setPayablesBlinkSeenKey] = useState('')
  const [payablesMonthFilter, setPayablesMonthFilter] = useState(today.slice(0,7))
  const [showPayableForm, setShowPayableForm] = useState(false)
  const [payableForm, setPayableForm] = useState({
@@ -8574,9 +8566,11 @@ export default function App() {
  }, [adminMode, adminAuthUser?.id, updateCustomerOrderCount])
 
  useEffect(() => {
-  if (!EVENT_PREORDERS_ENABLED || !adminMode || !canManageEventPreOrders) {
+  if (!adminMode || !canManageEventPreOrders) {
    ++eventPreOrderAlertGeneration.current
-   setEventPreOrderAlerts({newCount:0,unreadCount:0})
+   setEventPreOrderAlerts({newCount:0,unreadCount:0,activeCount:0,chats:[]})
+   setOrderChatAlerts({unreadCount:0,chats:[]})
+   setChatFocus(null)
    return undefined
   }
   const onVisibility = () => { if (!document.hidden) void refreshEventPreOrderAlerts() }
@@ -13919,7 +13913,8 @@ return paymentStatus!== 'paid' && !['cancelled','voided'].includes(savedStatus)
  }
 
  function renderOnlineInvoiceCard(row, archived = false) {
-  return <RetailInvoiceCard key={`online:${row.id}`} invoice={row} archived={archived}
+  const alert=archived?null:invoiceChatAlerts.find(item=>item.orderId===row.order_id)
+  return <RetailInvoiceCard chatAlert={alert} onOpenChat={openChatAlert} key={`online:${row.id}`} invoice={row} archived={archived}
    client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} cardStyle={cardS} buttonStyle={btnGray}
    canRecordPayments={onlineInvoiceRegister.canRecordPayments}
    onPaymentRecorded={()=>{
@@ -35996,16 +35991,6 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
  }, {})
  const ownerActionCenterCount = ownerOpenDocumentRecords.length + ownerPendingEmployeeCharges.length
  const ownerDeadlineSummary = getOwnerPaymentDeadlineAlerts()
-    const payablesDeadlineKey = (ownerDeadlineSummary.warningRows || [])
-      .map(r => String(r.source || '') + ':' + String(r.id || '') + ':' + String(r.due_date_effective || r.due_date || ''))
-      .sort()
-      .join('|')
-    const shouldBlinkPayablesButton = ownerDeadlineSummary.warningCount > 0 && payablesAlertSeenKey !== payablesDeadlineKey
-    const payablesWarningKey = (ownerDeadlineSummary.warningRows || [])
-      .map(r => String(r.source || '') + ':' + String(r.id || '') + ':' + String(r.due_date_effective || r.due_date || ''))
-      .sort()
-      .join('|')
-    const shouldBlinkPayablesMainButton = isOwnerRole && ownerDeadlineSummary.warningCount > 0 && payablesBlinkSeenKey !== payablesWarningKey
  const filteredResults = payrollResults.filter(p=>p.employeeName.toLowerCase().includes(payrollSearch.toLowerCase())||p.employeeCode.toLowerCase().includes(payrollSearch.toLowerCase()))
  const filteredPayrollAdjustmentHistory = (payrollAdjustmentHistory || []).filter(adj => {
  const q = payrollAdjustmentSearch.trim().toLowerCase()
@@ -37907,7 +37892,14 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
   }
  }
 
- const handleTabClick = (key) => {
+ function openChatAlert(alert) {
+  const next=alert.eventId?'eventPreOrders':'customerOrders'
+  if(!canAccess(next))return
+  setChatFocus({...alert})
+  handleTabClick(next,true)
+ }
+ const handleTabClick = (key,keepChatFocus=false) => {
+      if(!keepChatFocus)setChatFocus(null)
       if (key !== 'documents' && !canAccess(key)) {
         showToast('Your current role is not allowed to open this page.', 'red')
         return
@@ -37921,7 +37913,6 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
       if(key==='payablesMain') {
         setActiveTab('payablesMain')
         setSalesView('payables')
-        setPayablesBlinkSeenKey(payablesWarningKey || 'seen')
         setSidebarOpen(false)
         loadResellers()
         loadResellerAccounts({ silent:true })
@@ -38268,26 +38259,21 @@ setActiveTab('sales')
  <div style={{ flex:1, padding:'8px 10px', display:'flex', flexDirection:'column', gap:'2px' }}>
  {visibleSections.map(section => {
  const isActive = currentSection.key === section.key
-                  const shouldBlinkThisPayablesButton = section.key==='payablesMain' && shouldBlinkPayablesMainButton
- const shouldBlinkThisCustomerOrderButton = section.key==='customerOrders' && (customerOrderCount+(canManageEventPreOrders?eventPreOrderAlerts.activeCount||0:0))>0
- const isEventPreOrders = section.key==='customerOrders' && canManageEventPreOrders
- const shouldPulseEventPreOrders = isEventPreOrders && eventPreOrderAlerts.newCount>0
- const shouldBlinkSidebarButton = shouldBlinkThisPayablesButton || shouldBlinkThisCustomerOrderButton
- const highlighted = shouldBlinkSidebarButton || shouldPulseEventPreOrders
- const navAnnouncement = isEventPreOrders
-  ? `Customer Orders, ${customerOrderCount} regular orders, ${eventPreOrderAlerts.activeCount||0} event orders, ${eventPreOrderAlerts.unreadCount} unread event messages`
-  : shouldBlinkThisCustomerOrderButton ? `Customer Orders, ${customerOrderCount} active orders` : section.label
+ const isOrders = section.key==='customerOrders'
+ const isEventPreOrders = isOrders && EVENT_PREORDERS_ENABLED && canManageEventPreOrders
+ const activeOrderBadge = isOrders ? customerOrderCount+(isEventPreOrders?eventPreOrderAlerts.activeCount||0:0) : 0
+ const navAnnouncement = isOrders ? `Customer Orders, ${activeOrderBadge} active orders, ${chatAlertCount} unread messages` : section.label
  const pendingLeaveCount = leaveRequests.filter(r=>r.status==='pending').length
 const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
 (section.key==='payroll' && (cashAdvanceRequests.filter(r=>r.status==='pending').length>0||payslipDisputes.filter(d=>d.status==='pending').length>0)) ||
-(section.key==='sales' && ((pendingExpenses>0 && adminRole==='owner') || pendingInvoiceDeletionRequests.length>0)) || (section.key==='payablesMain' && ownerDeadlineSummary.warningCount>0)
+(section.key==='sales' && ((pendingExpenses>0 && adminRole==='owner') || pendingInvoiceDeletionRequests.length>0 || invoiceChatAlerts.length>0)) || (section.key==='payablesMain' && ownerDeadlineSummary.warningCount>0)
  return (
- <button key={section.key} aria-label={navAnnouncement} className={shouldPulseEventPreOrders?'evpo-sidebar-pulse':undefined} onClick={()=>{ handleTabClick(section.tabs.find(t=>canAccess(t.key))?.key||section.tabs[0].key) }} style={{ padding:'10px 12px', borderRadius:'8px', border:'none', cursor:'pointer', textAlign:'left', width:'100%', background:highlighted?'#fdd412':isActive?'#ca1b1b':'transparent', color:highlighted?'#1a1a2e':isActive?'white':'rgba(255,255,255,0.65)', animation:shouldBlinkSidebarButton?'payablesSidebarBlink 0.8s ease-in-out infinite':undefined, boxShadow:shouldBlinkSidebarButton?'0 0 16px rgba(253,212,18,0.9)':'none', display:'flex', alignItems:'center', gap:'10px', transition:'all 0.15s', position:'relative' }}>
+ <button key={section.key} aria-label={navAnnouncement} onClick={()=>{ handleTabClick(section.tabs.find(t=>canAccess(t.key))?.key||section.tabs[0].key) }} style={{ padding:'10px 12px', borderRadius:'8px', border:'none', cursor:'pointer', textAlign:'left', width:'100%', background:isActive?'#ca1b1b':'transparent', color:isActive?'white':'rgba(255,255,255,0.65)', display:'flex', alignItems:'center', gap:'10px', transition:'all 0.15s', position:'relative' }}>
  <span style={{ fontSize:'16px', flexShrink:0 }}>{section.icon}</span>
  <span style={{ fontSize:'12px', fontWeight:isActive?'bold':'500', flex:1 }}>{section.label}</span>
- {shouldBlinkThisCustomerOrderButton && <span style={{ background:'#fff', color:'#9b1117', borderRadius:'10px', padding:'2px 6px', minWidth:'18px', textAlign:'center', fontSize:'10px', fontWeight:'900' }}>{Math.min(99,customerOrderCount+(canManageEventPreOrders?eventPreOrderAlerts.activeCount||0:0))}{customerOrderCount+(canManageEventPreOrders?eventPreOrderAlerts.activeCount||0:0)>99?'+':''}</span>}
+ {activeOrderBadge>0 && <span style={{ background:'#fff', color:'#9b1117', borderRadius:'10px', padding:'2px 6px', minWidth:'18px', textAlign:'center', fontSize:'10px', fontWeight:'900' }}>{Math.min(99,activeOrderBadge)}{activeOrderBadge>99?'+':''}</span>}
  {isEventPreOrders && eventPreOrderAlerts.newCount>0 && <span style={{ background:'#fff', color:'#9b1117', borderRadius:'10px', padding:'2px 5px', fontSize:'10px',fontWeight:'bold' }}>{Math.min(eventPreOrderAlerts.newCount,99)}{eventPreOrderAlerts.newCount>99?'+':''} New</span>}
- {isEventPreOrders && eventPreOrderAlerts.unreadCount>0 && <span style={{ background:'#fff', color:'#4c2949', borderRadius:'10px', padding:'2px 5px', fontSize:'10px',fontWeight:'bold' }}>{Math.min(eventPreOrderAlerts.unreadCount,99)}{eventPreOrderAlerts.unreadCount>99?'+':''} Chat</span>}
+ {isOrders && chatAlertCount>0 && <span style={{ background:'#fff', color:'#4c2949', borderRadius:'10px', padding:'2px 5px', fontSize:'10px',fontWeight:'bold' }}>{Math.min(chatAlertCount,99)}{chatAlertCount>99?'+':''} Chat</span>}
  {hasBadge && <span style={{ background:'#fdd412', color:'#1a1a2e', borderRadius:'10px', padding:'1px 6px', fontSize:'9px', fontWeight:'bold' }}>!</span>}
  </button>
  )
@@ -38341,8 +38327,9 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
 
  {/* POS MONITOR */}
  {activeTab==='posMonitor' && <PosMonitorPanel adminRole={adminRole} isOwnerRole={isOwnerRole} currentAdminLabel={currentAdminLabel} logAudit={logAudit} />}
- {activeTab==='eventPreOrders' && canManageEventPreOrders && <EventPreOrders client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} enabled={EVENT_PREORDERS_ENABLED} onAlertsChange={refreshEventPreOrderAlerts} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={refreshAfterOnlinePayment} />}
- {activeTab==='customerOrders' && ONLINE_FORECAST_ENABLED && <div className="customer-order-module"><StaffOrderQueue orderKind="regular" client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} onOrdersChange={updateCustomerOrderCount} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={refreshAfterOnlinePayment} embedded /></div>}
+ {['customerOrders','eventPreOrders'].includes(activeTab) && <OrderChatAlerts alerts={allChatAlerts} onOpen={openChatAlert}/>}
+ {activeTab==='eventPreOrders' && canManageEventPreOrders && <EventPreOrders chatFocus={chatFocus} chatAlerts={allChatAlerts} client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} enabled={EVENT_PREORDERS_ENABLED} onAlertsChange={refreshEventPreOrderAlerts} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={refreshAfterOnlinePayment} />}
+ {activeTab==='customerOrders' && ONLINE_FORECAST_ENABLED && <div className="customer-order-module"><StaffOrderQueue orderKind="regular" chatFocus={chatFocus?.eventId?null:chatFocus} chatAlerts={canManageEventPreOrders?orderChatAlerts.chats:[]} onOpenChat={openChatAlert} onChatAlertsChange={refreshEventPreOrderAlerts} client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} onOrdersChange={updateCustomerOrderCount} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={refreshAfterOnlinePayment} embedded /></div>}
  {activeTab==='cartLoans' && isOwnerRole && <RollingCartLoans supabase={supabase} today={today} />}
 
  {/* DASHBOARD */}
@@ -46834,6 +46821,7 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
  </button>
  </div>
 </div>
+<OrderChatAlerts alerts={invoiceChatAlerts} onOpen={openChatAlert} label="Invoice chats needing attention (all dates)"/>
 {renderInvoiceDeletionApprovalCenter()}
 {/* Delivery Day Dropdown + Status Filter Tabs */}
  <div style={{ background:'#fffdf4', border:'1px solid #f5e4a3', borderRadius:'14px', padding:'12px', marginBottom:'12px' }}>
