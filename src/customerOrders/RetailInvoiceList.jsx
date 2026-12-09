@@ -4,6 +4,13 @@ import {downloadRetailInvoiceWord} from './retailInvoiceWord.mjs'
 import {canMarkOnlineInvoicePaid,fetchInvoiceRegister,manilaInvoiceDay,ONLINE_PAYMENT_METHODS} from './invoiceRegister.mjs'
 
 const initial = {invoices:[],voided:[],loading:false,error:'',canRecordPayments:false}
+const paymentFieldLabelStyle = {display:'grid',gap:5,fontSize:16,fontWeight:600}
+const paymentFieldStyle = {
+  boxSizing:'border-box',width:'100%',minWidth:0,minHeight:44,padding:'8px 10px',
+  border:'1px solid #aab4b0',borderRadius:6,background:'#fff',color:'#222',
+  fontSize:16,lineHeight:1.4
+}
+
 const money = value => `₱${Number(value || 0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}`
 const scheduled = value => value && Number.isFinite(Date.parse(value))
   ? new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : 'Date unavailable'
@@ -116,18 +123,21 @@ export default function RetailInvoiceCard({invoice,client,serviceUrl,publishable
     <span style={{color:'#254c71',background:'#e9f1f9',borderRadius:8,padding:'3px 7px',fontSize:10,fontWeight:800}}>ONLINE ORDER</span>
     {!archived && <button type="button" onClick={print} disabled={printing||recording||showPayment} style={{...buttonStyle,width:'auto',marginLeft:8}}>{printing?'Preparing…':'PRINT invoice'}</button>}
     {eligible && !showPayment && <button type="button" onClick={()=>{setError('');setShowPayment(true)}} disabled={printing} style={{...buttonStyle,width:'auto',marginLeft:8,background:'#216d42',color:'#fff'}}>Mark as Paid</button>}
-    {eligible && showPayment && <form onSubmit={recordPayment} aria-label="Confirm received payment" style={{marginTop:10,padding:10,border:'1px solid #b9d3c3',borderRadius:8,display:'grid',gap:8}}>
+    {eligible && showPayment && <form onSubmit={recordPayment} aria-label="Confirm received payment" style={{marginTop:10,padding:10,border:'1px solid #b9d3c3',borderRadius:8,display:'grid',gap:10,textAlign:'left'}}>
       <strong>Record full payment of {money(invoice.total)}</strong>
       <small>This records a sale for {manilaInvoiceDay(new Date().toISOString())} (Philippine time). Do not use it if the sale was already recorded elsewhere or needs an earlier date.</small>
-      <label style={{display:'grid',gap:3}}>Payment method
-        <select value={method} disabled={recording} required onChange={event=>{setMethod(event.target.value);setReference('');setConfirmed(false)}}>
+      <label style={paymentFieldLabelStyle}>Payment method
+        <select style={paymentFieldStyle} value={method} disabled={recording} required onChange={event=>{setMethod(event.target.value);setReference('');setConfirmed(false)}}>
           <option value="">Choose payment method</option>{ONLINE_PAYMENT_METHODS.map(item=><option key={item}>{item}</option>)}
         </select>
       </label>
-      {method && method!=='Cash' && <label style={{display:'grid',gap:3}}>Payment reference
-        <input required value={reference} maxLength={120} disabled={recording} onChange={event=>{setReference(event.target.value);setConfirmed(false)}} />
+      {method && method!=='Cash' && <label style={paymentFieldLabelStyle}>Reference number
+        <input style={paymentFieldStyle} required value={reference} maxLength={120} disabled={recording} onChange={event=>{setReference(event.target.value);setConfirmed(false)}} />
       </label>}
-      <label><input type="checkbox" checked={confirmed} disabled={recording} onChange={event=>setConfirmed(event.target.checked)} /> I verified the full payment and that it is not already recorded.</label>
+      <label style={{display:'flex',alignItems:'flex-start',gap:8,fontSize:16,lineHeight:1.4}}>
+        <input type="checkbox" style={{width:18,height:18,margin:'2px 0 0',flexShrink:0}} checked={confirmed} disabled={recording} onChange={event=>setConfirmed(event.target.checked)} />
+        <span>Full payment received and not yet recorded.</span>
+      </label>
       <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
         <button type="submit" disabled={recording||!validPayment} style={{...buttonStyle,width:'auto'}}>{recording?'Recording…':'Confirm full payment'}</button>
         <button type="button" disabled={recording} onClick={resetPayment} style={{...buttonStyle,width:'auto'}}>Cancel</button>
