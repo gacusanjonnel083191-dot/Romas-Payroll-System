@@ -15543,7 +15543,7 @@ function getInvoiceProductionDispatchNote(invoice) {
     invoice?.dispatch_note
   ].map(clean).find(Boolean)
 
-  if (directNote) return directNote.slice(0, 140)
+  if (directNote) return directNote
 
   const rawNotes = clean(invoice?.notes)
   if (!rawNotes) return ''
@@ -15555,7 +15555,7 @@ function getInvoiceProductionDispatchNote(invoice) {
 
   const labelledNotePattern = /^(reseller\s*(?:request|requests|note|notes|instruction|instructions)|order\s*(?:request|requests|note|notes|instruction|instructions)|production\s*(?:\/\s*)?dispatch\s*note|dispatch\s*note)\s*:\s*/i
   const labelledNote = noteSegments.find(segment => labelledNotePattern.test(segment))
-  if (labelledNote) return clean(labelledNote.replace(labelledNotePattern, '')).slice(0, 140)
+  if (labelledNote) return clean(labelledNote.replace(labelledNotePattern, ''))
 
   const internalNotePatterns = [
     /^from order\b/i,
@@ -15568,7 +15568,7 @@ function getInvoiceProductionDispatchNote(invoice) {
     /^non-reseller invoice\b/i
   ]
   const manualNote = noteSegments.find(segment => !internalNotePatterns.some(pattern => pattern.test(segment)))
-  return manualNote ? manualNote.slice(0, 140) : ''
+  return manualNote || ''
 }
 
 function buildDeliveryInvoicePrintCSS() {
@@ -15642,6 +15642,7 @@ function buildDeliveryInvoicePrintCSS() {
 
     '.blank-row td { height: 0.13in !important; }',
     '.note-row td { height: 0.36in !important; font-size: 13px !important; line-height: 1.05 !important; white-space: normal !important; }',
+    '.invoice-table td.address-fill, .invoice-table td.note-cell { white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; line-height: 1.2 !important; padding-block: 2px !important; }',
     '.note-cell { text-align: left !important; font-weight: 800 !important; background: #fff2cc !important; padding-left: 6px !important; }',
 
     '.header-row th {',
