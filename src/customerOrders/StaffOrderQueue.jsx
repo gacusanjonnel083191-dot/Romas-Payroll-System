@@ -3,7 +3,7 @@ import {chatText} from './chatAlerts.mjs'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {createClient} from '@supabase/supabase-js'
 import {callStaffOrdering} from './staffApi.mjs'
-import {ORDER_QUEUE_VIEWS, bySchedule, ordersForView, orderQueueView, finalStatusEvent} from './orderQueueViews.mjs'
+import {ORDER_QUEUE_VIEWS, ordersForView, orderQueueView, finalStatusEvent} from './orderQueueViews.mjs'
 import {downloadRetailInvoiceWord} from './retailInvoiceWord.mjs'
 import {customerRetailInvoiceHtml} from '../../customer-ordering-preview/customer-invoice.mjs'
 
@@ -20,6 +20,12 @@ const ACTIONS = {
   ready:['out_for_delivery','completed','cancelled'],
   out_for_delivery:['completed'],
 }
+const PAYMENT_BADGES = {
+  paid:{tone:'paid',label:'PAID'},
+  unpaid:{tone:'unpaid',label:'UNPAID'},
+  refunded:{tone:'refunded',label:'REFUNDED'},
+}
+const UNKNOWN_PAYMENT = {tone:'unknown',label:'PAYMENT STATUS UNAVAILABLE'}
 const ACTION_LABELS = {accepted:'Accept order',declined:'Decline request',cancelled:'Cancel order',
   preparing:'Start preparing',ready:'Mark ready',out_for_delivery:'Out for delivery'}
 
@@ -136,8 +142,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   const [queueView,setQueueView] = useState('pending')
   const [orderCounts,setOrderCounts] = useState({})
   const [retailInvoices,setRetailInvoices] = useState([])
-  const [retailInvoiceCount,setRetailInvoiceCount] = useState(0)
-  const [invoiceSearch,setInvoiceSearch] = useState('')
+  const [orderSearch,setOrderSearch] = useState('')
   const [invoicePreview,setInvoicePreview] = useState(null)
   const [pendingRetailInvoiceRemovals,setPendingRetailInvoiceRemovals] = useState([])
   const [canReviewRetailInvoices,setCanReviewRetailInvoices] = useState(false)
@@ -186,8 +191,12 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   },[selectedId])
 
   const visibleOrders = useMemo(()=>focusOrderId?orders.filter(order=>order.id===focusOrderId):ordersForView(orders,queueView),[orders,queueView,focusOrderId])
-  const visibleInvoices = useMemo(()=>retailInvoices.filter(invoice => (!focusOrderId || invoice.order_id===focusOrderId) &&
-    `${invoice.invoice_number} ${invoice.customer_name}`.toLowerCase().includes(invoiceSearch.trim().toLowerCase())).sort(bySchedule),[retailInvoices,invoiceSearch,focusOrderId])
+  const invoiceByOrder = useMemo(()=>new Map(retailInvoices.filter(invoice=>invoice.status==='active').map(invoice=>[invoice.order_id,invoice])),[retailInvoices])
+  const search = orderSearch.trim().toLowerCase()
+  const matchingOrders = useMemo(()=>!search ? visibleOrders : visibleOrders.filter(order=>{
+    const invoice=invoiceByOrder.get(order.id)
+    return [order.order_code,order.customer_name,invoice?.invoice_number].some(value=>String(value??'').toLowerCase().includes(search))
+  }),[visibleOrders,invoiceByOrder,search])
   const selected = useMemo(()=>visibleOrders.find(order=>order.id===(focusOrderId||selectedId)),[visibleOrders,selectedId,focusOrderId])
   const selectedDetail = (selected || chatFocus?.orderId===selectedId) && detail?.id===selectedId ? detail : null
   const selectedAlert=chatAlerts.find(alert=>alert.orderId===selectedId)
@@ -209,6 +218,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
 
   function changeQueueView(view) {
     setQueueView(view)
+    setOrderSearch('')
     setSelectedId('')
     setDetail(null)
   }
@@ -232,7 +242,6 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       setOrders(result.orders)
       setOrderCounts(result.orderCounts || {})
       setRetailInvoices(result.retailInvoices || [])
-      setRetailInvoiceCount(result.retailInvoiceCount || 0)
       setInvoicePreview(null)
       setPendingRetailInvoiceRemovals(result.pendingRetailInvoiceRemovals || [])
       setCanReviewRetailInvoices(result.canReviewRetailInvoices === true)
@@ -257,7 +266,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
     if(!session)return undefined
     let active=true
     request('staff-list').then(result=>{
-      if(active){setAccessLevel(result.accessLevel);setOrders(result.orders);setOrderCounts(result.orderCounts || {});setRetailInvoices(result.retailInvoices || []);setRetailInvoiceCount(result.retailInvoiceCount || 0);setPendingRetailInvoiceRemovals(result.pendingRetailInvoiceRemovals || []);setCanReviewRetailInvoices(result.canReviewRetailInvoices === true);setOrderingControl(result.orderingControl);setOrderingEvents(result.orderingEvents || []);setDeliveryOrigins(result.deliveryOrigins || []);setAutomaticDeliveryQuoteAvailable(result.automaticDeliveryQuoteAvailable===true);onOrdersChange?.(result.orders)}
+      if(active){setAccessLevel(result.accessLevel);setOrders(result.orders);setOrderCounts(result.orderCounts || {});setRetailInvoices(result.retailInvoices || []);setPendingRetailInvoiceRemovals(result.pendingRetailInvoiceRemovals || []);setCanReviewRetailInvoices(result.canReviewRetailInvoices === true);setOrderingControl(result.orderingControl);setOrderingEvents(result.orderingEvents || []);setDeliveryOrigins(result.deliveryOrigins || []);setAutomaticDeliveryQuoteAvailable(result.automaticDeliveryQuoteAvailable===true);onOrdersChange?.(result.orders)}
     }).catch(failure=>{if(active)setError(failure.message)})
     return ()=>{active=false}
   },[session,request,onOrdersChange])
@@ -305,8 +314,6 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
         setOrders(result.orders)
         setOrderCounts(result.orderCounts || {})
         setRetailInvoices(result.retailInvoices || [])
-        setRetailInvoiceCount(result.retailInvoiceCount || 0)
-        setInvoicePreview(current => current && result.retailInvoices?.some(invoice=>invoice.id===current.id) ? current : null)
         setPendingRetailInvoiceRemovals(result.pendingRetailInvoiceRemovals || [])
         onOrdersChange?.(result.orders)
         setOrderingControl(result.orderingControl)
@@ -521,22 +528,6 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       </button>}
     </section>}
     {error && <p role="alert" className="staff-error">{error}</p>}
-    <details className="staff-panel staff-retail-invoices" aria-label="Retail customer invoices">
-      <summary style={{cursor:'pointer',fontWeight:800,minHeight:32}}>Retail customer invoices ({retailInvoiceCount})</summary>
-      <label>Find invoice by number or customer
-        <input type="search" value={invoiceSearch} onChange={event=>setInvoiceSearch(event.target.value)} placeholder="Search recent retail invoices" />
-      </label>
-      {retailInvoiceCount > retailInvoices.length && <p className="staff-hint">Showing the latest {retailInvoices.length} invoices.</p>}
-      <div className="staff-retail-invoice-list">
-        {visibleInvoices.length ? visibleInvoices.map(invoice=>{const alert=chatAlerts.find(item=>item.orderId===invoice.order_id);return <div className="staff-retail-invoice-row" key={invoice.id}>
-          <div className="staff-retail-invoice-summary"><strong>{invoice.invoice_number}</strong><span>{invoice.customer_name}</span><span>{when(invoice.scheduled_at)}</span><strong>{money(invoice.total)}</strong></div>
-          <div className="staff-retail-invoice-actions">
-            {alert && onOpenChat && <button type="button" disabled={busy} onClick={()=>onOpenChat(alert)}>Open chat · {chatText(alert.unreadCount)}</button>}
-            <button type="button" disabled={busy} onClick={()=>void openRetailInvoice(invoice)}>View invoice</button>
-            <button type="button" disabled={busy} onClick={()=>void printRetailInvoice(invoice)}>PRINT invoice</button>
-          </div>
-        </div>}) : <p className="staff-hint">{invoiceSearch?'No matching invoice in the recent list.':'No active retail invoices yet.'}</p>}
-      </div>
       {invoicePreview && <div className="staff-invoice-overlay" role="presentation" onClick={()=>setInvoicePreview(null)}>
         <div className="staff-invoice-dialog" role="dialog" aria-modal="true" aria-label={`Retail invoice ${invoicePreview.invoice_number}`} onClick={event=>event.stopPropagation()}>
           <div className="staff-invoice-dialog-header"><strong>{invoicePreview.invoice_number}</strong><div>
@@ -546,7 +537,6 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
           <iframe title={`Retail invoice ${invoicePreview.invoice_number}`} srcDoc={invoicePreview.previewHtml} sandbox="" />
         </div>
       </div>}
-    </details>
     {!focusOrderId && canReviewRetailInvoices && pendingRetailInvoiceRemovals.length > 0 && <section className="staff-panel" aria-label="Retail invoice removal approvals">
       <h2>Retail invoices awaiting owner approval ({pendingRetailInvoiceRemovals.length})</h2>
       <p className="staff-hint">Cancelled orders are already excluded from the production forecast. Approve removal to delete a clean unpaid invoice or void one with payment history. The invoice snapshot remains in the audit request.</p>
@@ -566,22 +556,37 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
           {ORDER_QUEUE_VIEWS.map(view=><button type="button" key={view.id} className={queueView===view.id?'active':''} aria-current={queueView===view.id?'page':undefined}
             onClick={()=>changeQueueView(view.id)}>{view.label} <span>{(view.id==='voided'?orderCounts.declined:view.id==='processing'&&orderCounts.reservations==null?null:orderCounts[view.id]) ?? ordersForView(orders,view.id).length}</span></button>)}
         </nav>
+        {!focusOrderId && <label className="staff-order-search">Find an order in this tab
+          <input type="search" value={orderSearch} onChange={event=>setOrderSearch(event.target.value)} placeholder="Customer, order or invoice number" />
+        </label>}
         {queueView==='voided' && <p className="staff-hint">Declined or voided orders. Invoice voids are tracked separately.</p>}
-        {visibleOrders.length===0 && <p>No orders in this view.</p>}
+        {matchingOrders.length===0 && <p>{search?'No matching orders in this tab.':'No orders in this view.'}</p>}
         {(queueView==='voided'?orderCounts.declined:orderCounts[queueView]) > visibleOrders.length && <p className="staff-hint">Showing {visibleOrders.length} of {queueView==='voided'?orderCounts.declined:orderCounts[queueView]} orders in this view.</p>}
-        {visibleOrders.map(order=><button className={selectedId===order.id?'selected':''} key={order.id} onClick={()=>{setDetail(null);setPhoneCallConfirmed(false);setDeliveryOrigin('');setDeliveryRoute(null);setRoadKm('');setRouteError('');setPaymentConfirmed(false);setPaymentReference('');setRefundConfirmed(false);setRefundReference('');setRefundReason('');setSelectedId(order.id);setDetailRefresh(current=>current+1)}}>
-          <strong>{order.order_code}</strong><span>{order.status.replaceAll('_',' ')}</span>
-          <small>{order.customer_name} · {when(order.scheduled_at)}</small>
-          {chatAlerts.some(alert=>alert.orderId===order.id)&&<strong style={{color:'#861822'}}>{chatText(chatAlerts.find(alert=>alert.orderId===order.id).unreadCount)}</strong>}
-          <small>{order.fulfillment_type} · {order.fulfillment_type==='delivery'&&!order.delivery_quoted_at?'Fee pending':money(order.total)}</small>
-        </button>)}
+        {matchingOrders.map(order=>{
+          const invoice=invoiceByOrder.get(order.id)
+          const badge=Object.hasOwn(PAYMENT_BADGES,order.payment_status)?PAYMENT_BADGES[order.payment_status]:UNKNOWN_PAYMENT
+          const alert=chatAlerts.find(item=>item.orderId===order.id)
+          return <article className={`staff-order-card${selectedId===order.id?' selected':''}`} key={order.id}>
+            <button type="button" className="staff-order-card-open" onClick={()=>{setDetail(null);setPhoneCallConfirmed(false);setDeliveryOrigin('');setDeliveryRoute(null);setRoadKm('');setRouteError('');setPaymentConfirmed(false);setPaymentReference('');setRefundConfirmed(false);setRefundReference('');setRefundReason('');setSelectedId(order.id);setDetailRefresh(current=>current+1)}}>
+              <span className="staff-order-card-top"><strong>{order.customer_name}</strong><span className="staff-payment-badge" data-payment-tone={badge.tone}>{badge.label}</span></span>
+              <span className="staff-order-card-code">{order.order_code}{invoice && <> · {invoice.invoice_number}</>}</span>
+              <span>{when(order.scheduled_at)} · {order.fulfillment_type==='delivery'?'Delivery':'Pickup'}</span>
+              <span className="staff-order-card-total"><span>{order.status.replaceAll('_',' ')}</span><strong>{order.fulfillment_type==='delivery'&&!order.delivery_quoted_at?'Fee pending':money(order.total)}</strong></span>
+              {alert && (!onOpenChat || !invoice) && <strong className="staff-order-chat-indicator">{chatText(alert.unreadCount)}</strong>}
+            </button>
+            {invoice && <div className="staff-order-card-actions">
+              <button type="button" disabled={busy} onClick={()=>void openRetailInvoice(invoice)}>View invoice</button>
+              <button type="button" disabled={busy} onClick={()=>void printRetailInvoice(invoice)}>Print invoice</button>
+              {alert && onOpenChat && <button type="button" disabled={busy} onClick={()=>onOpenChat(alert)}>Open chat · {chatText(alert.unreadCount)}</button>}
+            </div>}
+          </article>
+        })}
       </section>
       {selectedId && <div className="staff-order-detail-overlay" role="presentation" onClick={closeSelectedOrder}>
       <section className="staff-panel staff-detail" role="dialog" aria-modal="true" aria-label="Selected order" onClick={event=>event.stopPropagation()}>
         <button type="button" className="staff-detail-close" onClick={closeSelectedOrder}>Close order</button>
         {!selectedDetail ? <p>{selected||chatFocus?.orderId===selectedId?'Loading order…':'Select an order.'}</p> : <>
           <div className="staff-title"><h2>{selectedDetail.order_code}</h2><span>{selectedDetail.status.replaceAll('_',' ')}</span></div>
-          {selectedDetail.retailInvoice?.status === 'active' && <button type="button" className="staff-invoice-shortcut" disabled={busy || editingNote} onClick={()=>void printRetailInvoice(selectedDetail.retailInvoice)}>PRINT retail invoice {selectedDetail.retailInvoice.invoice_number}</button>}
           {voidEvent && <p className="staff-void-audit" role="status"><strong>{selectedDetail.status==='cancelled'?'Cancelled':selectedDetail.status==='voided'?'Voided':'Declined'} by {voidEvent.actor_name || (voidEvent.actor==='customer'?'Customer':'System')}</strong> on {when(voidEvent.created_at)}{voidEvent.note?` · ${voidEvent.note}`:''}. Full activity appears in Order history below.</p>}
           <p><strong>{detail.customer_name}</strong> · {detail.customer_phone}</p>
           {detail.fulfillment_type==='delivery' && <>
@@ -636,7 +641,10 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
             <TeamNotes key={detail.id} order={detail} canEdit={accessLevel==='full'} busy={busy} setBusy={setBusy}
               request={request} onEditing={setEditingNote}
               onVerified={verified=>setDetail(previous=>previous?.id===verified.id ? verified : previous)} />
-            <button type="button" disabled={busy || editingNote} onClick={()=>void printRetailInvoice()}>PRINT invoice · Download Word</button>
+            <div className="staff-actions">
+              <button type="button" disabled={busy || editingNote} onClick={()=>void openRetailInvoice(detail.retailInvoice)}>View invoice</button>
+              <button type="button" disabled={busy || editingNote} onClick={()=>void printRetailInvoice()}>PRINT invoice · Download Word</button>
+            </div>
           </section>}
           {detail.retailInvoice?.status === 'pending_removal' && <p className="staff-hint" role="status">Retail invoice {detail.retailInvoice.invoice_number} awaits owner approval for removal. This cancelled order is excluded from the forecast.</p>}
           {detail.retailInvoiceRemoval?.status === 'approved' && <p className="staff-hint" role="status">Retail invoice {detail.retailInvoiceRemoval.invoice_number} was {detail.retailInvoiceRemoval.result_action} after owner approval on {when(detail.retailInvoiceRemoval.reviewed_at)}.</p>}

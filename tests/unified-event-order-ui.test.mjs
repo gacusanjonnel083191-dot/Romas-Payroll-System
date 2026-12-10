@@ -132,34 +132,57 @@ test('event inbox shows separate tabs and only the matching order records',async
  }finally{cleanup();globalThis.fetch=originalFetch}
 })
 
-test('regular invoice search and future reservations stay chronological after refresh',async()=>{
+test('one regular order list shows payment status and searches by invoice, with chronological refresh',async()=>{
  const Queue=await component('src/customerOrders/StaffOrderQueue.jsx')
  const originalFetch=globalThis.fetch
  const rows=[31,11,24,21].map(day=>({
   id:String(day),order_code:'Order-'+day,customer_name:'Test '+day,status:'accepted',total:250,
   scheduled_at:'2090-12-'+day+'T'+({11:'08:00',24:'16:30'}[day]||'10:00')+':00+08:00',
-  fulfillment_type:day===24?'delivery':'pickup',
+  fulfillment_type:day===24?'delivery':'pickup',payment_status:({11:'paid',21:'unpaid',24:'refunded'})[day],
  }))
  const payload=orders=>({ok:true,orders,orderCounts:{},accessLevel:'view',orderingControl:{enabled:true},
-   retailInvoices:orders.map(r=>({...r,order_id:r.id,invoice_number:'RI-'+r.id})),retailInvoiceCount:orders.length})
+   retailInvoices:orders.map(r=>({...r,status:'active',order_id:r.id,invoice_number:'RI-2090-'+r.id.padStart(12,'0'),issued_at:r.scheduled_at,subtotal:250,delivery_fee:0})),retailInvoiceCount:orders.length})
  let data=payload(rows)
- globalThis.fetch=async()=>({ok:true,json:async()=>data})
+ const requests=[]
+ globalThis.fetch=async(_url,options)=>{
+  const request=JSON.parse(options.body)
+  requests.push(request)
+  const order=data.orders.find(r=>r.id===request.orderId)
+  const invoice=data.retailInvoices.find(r=>r.order_id===request.orderId)
+  return {ok:true,json:async()=>request.action==='staff-list'?data:{ok:true,order:{...order,items:[],messages:[],retailInvoice:{...invoice,items:[{quantity:1,unit_price:250,line_total:250,product_name:'Test donut',unit_label:'box'}]}}}}
+ }
  const client={auth:{getSession:async()=>({data:{session:{access_token:'local-test-only'}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}}
  const {container}=render(React.createElement(Queue,{client,serviceUrl:'http://localhost',publishableKey:'local-test-only',embedded:true,orderKind:'regular'}))
- const invoices=()=>Array.from(container.querySelectorAll('.staff-retail-invoice-summary strong:first-child'),e=>e.textContent)
- const codes=()=>screen.getAllByText(/^Order-/).map(e=>e.textContent)
+ const cards=()=>[...container.querySelectorAll('.staff-order-card')]
+ const codes=()=>cards().map(e=>e.querySelector('.staff-order-card-code').textContent)
+ const badges=()=>cards().map(e=>e.querySelector('.staff-payment-badge').textContent)
  try{
-  await waitFor(()=>assert.deepEqual(invoices(),['RI-11','RI-21','RI-24','RI-31']))
-  const search=screen.getByRole('searchbox')
-  fireEvent.change(search,{target:{value:'Test 2'}})
-  assert.deepEqual(invoices(),['RI-21','RI-24'])
-  fireEvent.change(search,{target:{value:''}})
+  await waitFor(()=>assert.match(screen.getByRole('button',{name:/Future Reservations/}).textContent,/4/))
+  assert.equal(screen.queryByLabelText('Retail customer invoices'),null)
   fireEvent.click(screen.getByRole('button',{name:/Future Reservations/}))
-  assert.deepEqual(codes(),['Order-11','Order-21','Order-24','Order-31'])
-  data=payload([...rows,{...rows[0],id:'new',order_code:'Order-new',scheduled_at:'2090-12-24T09:00:00+08:00'}])
+  assert.deepEqual(codes(),['Order-11 · RI-2090-000000000011','Order-21 · RI-2090-000000000021','Order-24 · RI-2090-000000000024','Order-31 · RI-2090-000000000031'])
+  assert.deepEqual(badges(),['PAID','UNPAID','REFUNDED','PAYMENT STATUS UNAVAILABLE'])
+  assert.equal(screen.queryByRole('dialog'),null)
+  assert.equal(screen.getAllByRole('button',{name:'View invoice'}).length,4)
+  assert.equal(screen.getAllByRole('button',{name:'Print invoice'}).length,4)
+  const search=screen.getByRole('searchbox')
+  fireEvent.change(search,{target:{value:'RI-2090-000000000021'}})
+  assert.deepEqual(codes(),['Order-21 · RI-2090-000000000021'])
+  fireEvent.change(search,{target:{value:'Test 2'}})
+  assert.deepEqual(codes(),['Order-21 · RI-2090-000000000021','Order-24 · RI-2090-000000000024'])
+  fireEvent.change(search,{target:{value:''}})
+  data=payload([...rows.map(r=>r.id==='21'?{...r,payment_status:'paid'}:r),{...rows[0],id:'new',order_code:'Order-new',scheduled_at:'2090-12-24T09:00:00+08:00'}])
   fireEvent.click(screen.getByRole('button',{name:'Refresh'}))
-  await waitFor(()=>assert.deepEqual(invoices(),['RI-11','RI-21','RI-new','RI-24','RI-31']))
-  assert.deepEqual(codes(),['Order-11','Order-21','Order-new','Order-24','Order-31'])
+  await waitFor(()=>assert.deepEqual(codes(),['Order-11 · RI-2090-000000000011','Order-21 · RI-2090-000000000021','Order-new · RI-2090-000000000new','Order-24 · RI-2090-000000000024','Order-31 · RI-2090-000000000031']))
+  assert.equal(badges()[1],'PAID')
+  fireEvent.click(cards()[1].querySelector('.staff-order-card-actions button'))
+  await waitFor(()=>assert.ok(screen.getByRole('dialog',{name:'Retail invoice RI-2090-000000000021'})))
+  assert.equal(requests.at(-1).orderId,'21')
+  fireEvent.click(screen.getByRole('button',{name:'Close',exact:true}))
+  fireEvent.click(cards()[0].querySelector('.staff-order-card-open'))
+  await waitFor(()=>assert.ok(screen.getByRole('dialog',{name:'Selected order'})))
+  await waitFor(()=>assert.ok(screen.getByText('Retail order invoice RI-2090-000000000011')))
+  assert.equal(requests.at(-1).orderId,'11')
  }finally{cleanup();globalThis.fetch=originalFetch}
 })
 test('online invoice cards fit the shared grid and keep archive cards read-only',async()=>{

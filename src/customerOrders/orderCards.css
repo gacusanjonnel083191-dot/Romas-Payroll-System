@@ -1,0 +1,25 @@
+.staff-app .staff-order-search { width:100%; max-width:420px; margin-bottom:.35rem; }
+.staff-app .staff-order-card { display:flex; flex-direction:column; min-width:0; border:1px solid #ead8c8; border-radius:12px; background:#fffdfb; overflow-wrap:anywhere; }
+.staff-app .staff-order-card.selected { border-color:#ae2020; background:#fff7ec; }
+.staff-app .staff-order-card .staff-order-card-open { display:grid; flex:1; align-content:start; gap:6px; width:100%; min-width:0; padding:12px; text-align:left; border:0; border-radius:11px; background:transparent; color:#461414; font-weight:500; }
+.staff-app .staff-order-card-open:hover { background:#fff7ec; }
+.staff-app .staff-order-card button:focus-visible { outline:2px solid #a71919; outline-offset:2px; }
+.staff-app .staff-order-card-top,.staff-app .staff-order-card-total { display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:6px; }
+.staff-app .staff-order-card-top>strong,.staff-app .staff-order-card-total>strong { font-size:.95rem; }
+.staff-app .staff-order-card-code { color:#6b4944; font-size:.8rem; }
+.staff-app .staff-order-card-total>span { text-transform:capitalize; color:#8d171d; }
+.staff-app .staff-payment-badge { display:inline-flex; align-items:center; border:1px solid transparent; border-radius:99px; padding:3px 8px; font-size:.72rem; font-weight:800; line-height:1.2; }
+.staff-app .staff-payment-badge[data-payment-tone=paid] { color:#14532d; background:#e5f5e9; border-color:#b9dfc3; }
+.staff-app .staff-payment-badge[data-payment-tone=unpaid] { color:#843e0b; background:#fff0d3; border-color:#f2d595; }
+.staff-app .staff-payment-badge[data-payment-tone=refunded],.staff-app .staff-payment-badge[data-payment-tone=unknown] { color:#3f3b4a; background:#efedf3; border-color:#d7d3df; }
+.staff-app .staff-order-card-actions { display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 12px; }
+.staff-app .staff-order-card .staff-order-card-actions>button { flex:1 0 auto; min-height:36px; padding:5px 8px; background:#fff7ec; color:#801719; border:1px solid #ddbcad; font-size:.8rem; }
+.staff-app .staff-order-card .staff-order-card-actions>button:hover { background:#ffe9d6; }
+.staff-app .staff-order-chat-indicator { color:#861822; }
+.staff-app .staff-invoice-overlay { position:fixed; inset:0; z-index:9999; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(0,0,0,.7); }
+.staff-app .staff-invoice-dialog { width:min(680px,100%); max-height:90vh; display:flex; flex-direction:column; overflow:hidden; padding:20px; border-radius:16px; background:#fff; box-shadow:0 20px 60px rgba(0,0,0,.4); }
+.staff-app .staff-invoice-dialog-header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px; color:#a71919; font-size:16px; }
+.staff-app .staff-invoice-dialog-header>div { display:flex; gap:8px; }
+.staff-app .staff-invoice-dialog-header button { padding:6px 10px; font-size:12px; }
+.staff-app .staff-invoice-dialog iframe { display:block; width:100%; height:min(650px,calc(90vh - 110px)); border:1px solid #eee0d4; background:#fff; }
+.staff-app .staff-invoice-dialog-header button { background:#a71919; color:#fff; border:1px solid #a71919; border-radius:8px; cursor:pointer; }
