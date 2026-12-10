@@ -13927,20 +13927,6 @@ return paymentStatus!== 'paid' && !['cancelled','voided'].includes(savedStatus)
   })
  }
 
- function renderOnlineInvoiceCard(row, archived = false) {
-  const alert=archived?null:invoiceChatAlerts.find(item=>item.orderId===row.order_id)
-  const isChatTarget=!archived&&invoiceSearchTerm===chatInvoiceTarget?.invoiceNumber&&row.invoice_number===chatInvoiceTarget?.invoiceNumber
-  return <RetailInvoiceCard isChatTarget={isChatTarget} chatAlert={alert} chatTarget={isChatTarget?chatInvoiceTarget:null} onOpenChat={openChatAlert} key={`online:${row.id}`} invoice={row} archived={archived}
-   client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} cardStyle={cardS} buttonStyle={btnGray}
-   canRecordPayments={onlineInvoiceRegister.canRecordPayments}
-   onPaymentRecorded={()=>{
-    setInvoiceFilter('paid')
-    showToast('Payment recorded. Print the invoice from the Paid tab.')
-    void onlineInvoiceRegister.refresh()
-    refreshAfterOnlinePayment()
-   }} />
- }
-
  function formatInvoiceDayOption(dateKey) {
  if (dateKey === 'all') return 'All loaded dates'
  if (dateKey === today) return `Today ${dateKey}`
@@ -37926,6 +37912,20 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
  }
  const showHeaderChats=canManageEventPreOrders && ['customerOrders','eventPreOrders'].includes(activeTab)
  const chatButton=(label='Chats',count=chatAlertCount)=><button type="button" className="romas-chat-trigger" aria-haspopup="dialog" onClick={openChatInbox}>{label}{count>0&&<span>{Math.min(99,count)}{count>99?'+':''}</span>}</button>
+ function renderOnlineInvoiceCard(row, archived = false) {
+  const alert=archived?null:invoiceChatAlerts.find(item=>item.orderId===row.order_id)
+  const isChatTarget=!archived&&invoiceSearchTerm===chatInvoiceTarget?.invoiceNumber&&row.invoice_number===chatInvoiceTarget?.invoiceNumber
+  return <RetailInvoiceCard isChatTarget={isChatTarget} chatAlert={alert} chatTarget={isChatTarget?chatInvoiceTarget:null} onOpenChat={openChatAlert} key={`online:${row.id}`} invoice={row} archived={archived}
+   client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} cardStyle={cardS} buttonStyle={btnGray}
+   canRecordPayments={onlineInvoiceRegister.canRecordPayments}
+   onPaymentRecorded={()=>{
+    setInvoiceFilter('paid')
+    showToast('Payment recorded. Print the invoice from the Paid tab.')
+    void onlineInvoiceRegister.refresh()
+    refreshAfterOnlinePayment()
+   }} />
+ }
+
  function openChatAlert(alert) {
   const next=alert.eventId?'eventPreOrders':'customerOrders'
   if(!canAccess(next))return

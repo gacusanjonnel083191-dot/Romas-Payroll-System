@@ -1,4 +1,5 @@
 import test from 'node:test'
+import {Linter} from 'eslint'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {manilaInvoiceDay,onlineInvoiceMatchesStatus,sharedInvoiceDays,mergeInvoiceCards,fetchInvoiceRegister} from '../src/customerOrders/invoiceRegister.mjs'
@@ -50,6 +51,15 @@ test('App uses the existing dropdown and routes online invoices before reseller 
  assert.match(app,/visibleInvoices\.map\(\(\{source,row:inv\}\)=>\{\s*if\(source==='online'\) return renderOnlineInvoiceCard\(inv\)/)
  assert.match(app,/records\.map\(\(\{source,row:request\}\) => \{\s*if\(source==='online'\) return renderOnlineInvoiceCard\(request,true\)/)
  assert.doesNotMatch(app,/RetailInvoicesForDeliveryDay|Pick any delivery or pickup date/)
+})
+
+test('selecting a day with online invoices can resolve the card renderer and chat handler',()=>{
+ const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8')
+ const messages=new Linter().verify(app,{
+  languageOptions:{sourceType:'module',parserOptions:{ecmaFeatures:{jsx:true}}},
+  rules:{'no-undef':'error'}
+ })
+ assert.deepEqual(messages.filter(m=>m.fatal || /'openChatAlert'|'renderOnlineInvoiceCard'/.test(m.message)),[])
 })
 
 test('financial dashboard breaks out website and event sales net of refunds without adding revenue twice',async()=>{
