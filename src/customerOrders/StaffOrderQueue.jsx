@@ -1,3 +1,4 @@
+import {latestTeamNote,printedTeamNote} from './teamNote.mjs'
 import {chatText} from './chatAlerts.mjs'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {createClient} from '@supabase/supabase-js'
@@ -21,6 +22,67 @@ const ACTIONS = {
 }
 const ACTION_LABELS = {accepted:'Accept order',declined:'Decline request',cancelled:'Cancel order',
   preparing:'Start preparing',ready:'Mark ready',out_for_delivery:'Out for delivery'}
+
+function TeamNotes({order,canEdit,busy,setBusy,request,onVerified,onEditing}) {
+  const current = latestTeamNote(order)
+  const [draft,setDraft] = useState(null)
+  const [error,setError] = useState('')
+  const [savedId,setSavedId] = useState(null)
+  const version = current?.id ?? null
+  const changed = draft && draft.version !== version
+
+  function edit(next) {
+    setError('')
+    setDraft(next)
+    onEditing(next !== null)
+  }
+
+  async function save() {
+    if (!canEdit || busy || !draft || changed) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await request('staff-team-note',{
+        orderId:order.id,invoiceId:order.retailInvoice.id,expectedNoteId:draft.version,note:draft.text.trim()
+      })
+      const {order:verified} = await request('staff-get',{orderId:order.id})
+      const latest = latestTeamNote(verified)
+      if (verified?.id !== order.id || !latest || latest.id !== result.noteId || latest.note !== draft.text.trim())
+        throw new Error('Could not verify the latest note. Reopen the order before trying again.')
+      onVerified(verified)
+      setSavedId(latest.id)
+      edit(null)
+    } catch (failure) {
+      setError(failure.message || 'Could not save the note. Reopen the order to check.')
+    } finally { setBusy(false) }
+  }
+
+  return <>
+    {current?.note && <div style={{background:'#fff',borderLeft:'4px solid #ae1720',padding:10,overflowWrap:'anywhere'}}>
+      <strong>Team Notes</strong>
+      <div style={{whiteSpace:'pre-wrap',lineHeight:1.4}}>{current.note}</div>
+    </div>}
+    {canEdit && !draft && <button type="button" disabled={busy}
+      onClick={()=>edit({version,text:current?.note || ''})}>{current?.note ? 'Edit Team Notes' : 'Add Team Notes'}</button>}
+    {canEdit && draft && <div style={{display:'grid',gap:8}}>
+      <label>Team Notes
+        <textarea rows={4} maxLength={500} value={draft.text} disabled={busy}
+          style={{width:'100%',boxSizing:'border-box',font:'inherit',fontSize:16,padding:10,border:'1px solid #aa9486',borderRadius:8,resize:'vertical'}}
+          placeholder="Example: Pack in two boxes. Label each box."
+          onChange={e=>setDraft({...draft,text:e.target.value})} />
+      </label>
+      <small>Prints on staff Word copies. Keep sensitive details out. {draft.text.length}/500</small>
+      {changed && <div role="alert">The saved note changed. Cancel and reopen the editor to use the latest version.</div>}
+      {error && <div role="alert" className="staff-error">{error}</div>}
+      <div className="staff-actions">
+        <button type="button" disabled={busy || changed || draft.text.trim()===(current?.note || '')}
+          onClick={save}>{draft.text.trim() || !current?.note ? 'Save Notes' : 'Clear Notes'}</button>
+        <button type="button" disabled={busy} onClick={()=>edit(null)}>Cancel</button>
+      </div>
+    </div>}
+    {!draft && savedId !== null && savedId === version && <small role="status">{current.note ? 'Team notes saved.' : 'Team notes cleared.'}</small>}
+  </>
+}
 
 function Login({client, stagingPreview}) {
   const [email,setEmail] = useState('')
@@ -98,6 +160,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   },[chatFocus])
   const [detailRefresh,setDetailRefresh] = useState(0)
   const [message,setMessage] = useState('')
+  const [editingNote,setEditingNote] = useState(false)
   const [statusNote,setStatusNote] = useState('')
   const [phoneCallConfirmed,setPhoneCallConfirmed] = useState(false)
   const [deliveryOrigin,setDeliveryOrigin] = useState('')
@@ -116,7 +179,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   const [busy,setBusy] = useState(false)
   const [loading,setLoading] = useState(false)
   useEffect(()=>{
-    setMessage('');setStatusNote('');setPhoneCallConfirmed(false)
+    setEditingNote(false);setMessage('');setStatusNote('');setPhoneCallConfirmed(false)
     setDeliveryOrigin('');setDeliveryRoute(null);setRoadKm('');setRouteError('')
     setPaymentMethod('Cash');setPaymentReference('');setPaymentConfirmed(false)
     setRefundMethod('Cash');setRefundReference('');setRefundReason('');setRefundConfirmed(false)
@@ -307,7 +370,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       if (result.order?.retailInvoice?.id !== invoice.id || result.order.retailInvoice.status !== 'active')
         throw new Error('This invoice is no longer active. Refresh the list.')
       const current = result.order.retailInvoice
-      setInvoicePreview({...current, previewHtml:customerRetailInvoiceHtml(current, result.order).replace('</style>', '.actions{display:none!important}</style>')})
+      setInvoicePreview({...current, previewHtml:customerRetailInvoiceHtml(current, result.order, printedTeamNote(current, result.order)).replace('</style>', '.actions{display:none!important}</style>')})
     } catch (failure) { setError(failure.message) }
     finally { setBusy(false) }
   }
@@ -518,7 +581,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
         <button type="button" className="staff-detail-close" onClick={closeSelectedOrder}>Close order</button>
         {!selectedDetail ? <p>{selected||chatFocus?.orderId===selectedId?'Loading order…':'Select an order.'}</p> : <>
           <div className="staff-title"><h2>{selectedDetail.order_code}</h2><span>{selectedDetail.status.replaceAll('_',' ')}</span></div>
-          {selectedDetail.retailInvoice?.status === 'active' && <button type="button" className="staff-invoice-shortcut" disabled={busy} onClick={()=>void printRetailInvoice(selectedDetail.retailInvoice)}>PRINT retail invoice {selectedDetail.retailInvoice.invoice_number}</button>}
+          {selectedDetail.retailInvoice?.status === 'active' && <button type="button" className="staff-invoice-shortcut" disabled={busy || editingNote} onClick={()=>void printRetailInvoice(selectedDetail.retailInvoice)}>PRINT retail invoice {selectedDetail.retailInvoice.invoice_number}</button>}
           {voidEvent && <p className="staff-void-audit" role="status"><strong>{selectedDetail.status==='cancelled'?'Cancelled':selectedDetail.status==='voided'?'Voided':'Declined'} by {voidEvent.actor_name || (voidEvent.actor==='customer'?'Customer':'System')}</strong> on {when(voidEvent.created_at)}{voidEvent.note?` · ${voidEvent.note}`:''}. Full activity appears in Order history below.</p>}
           <p><strong>{detail.customer_name}</strong> · {detail.customer_phone}</p>
           {detail.fulfillment_type==='delivery' && <>
@@ -570,7 +633,10 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
           {detail.retailInvoice?.status === 'active' && <section className="staff-payment" aria-label="Retail order invoice">
             <h3>Retail order invoice {detail.retailInvoice.invoice_number}</h3>
             <p className="staff-hint">Issued at retail prices when the verified order was accepted. This invoice is separate from reseller invoices and the payment receipt.</p>
-            <button type="button" disabled={busy} onClick={()=>void printRetailInvoice()}>PRINT invoice · Download Word</button>
+            <TeamNotes key={detail.id} order={detail} canEdit={accessLevel==='full'} busy={busy} setBusy={setBusy}
+              request={request} onEditing={setEditingNote}
+              onVerified={verified=>setDetail(previous=>previous?.id===verified.id ? verified : previous)} />
+            <button type="button" disabled={busy || editingNote} onClick={()=>void printRetailInvoice()}>PRINT invoice · Download Word</button>
           </section>}
           {detail.retailInvoice?.status === 'pending_removal' && <p className="staff-hint" role="status">Retail invoice {detail.retailInvoice.invoice_number} awaits owner approval for removal. This cancelled order is excluded from the forecast.</p>}
           {detail.retailInvoiceRemoval?.status === 'approved' && <p className="staff-hint" role="status">Retail invoice {detail.retailInvoiceRemoval.invoice_number} was {detail.retailInvoiceRemoval.result_action} after owner approval on {when(detail.retailInvoiceRemoval.reviewed_at)}.</p>}
@@ -605,7 +671,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
           <h3>Order history</h3>
           <div className="staff-messages" aria-label="Order audit trail">{(detail.events||[]).map(event=><div key={event.id}>
             <strong>{event.actor_name || (event.actor==='customer'?'Customer':'System')}</strong> <small>{when(event.created_at)}</small>
-            <p>{event.old_status && event.old_status!==event.new_status ? `${event.old_status.replaceAll('_',' ')} → ` : ''}{event.new_status.replaceAll('_',' ')}{event.note ? ` · ${event.note}` : ''}</p>
+            <p style={{overflowWrap:'anywhere'}}>{event.new_status==='team_note' ? (event.note ? 'Team notes' : 'Team notes cleared') : <>{event.old_status && event.old_status!==event.new_status ? `${event.old_status.replaceAll('_',' ')} → ` : ''}{event.new_status.replaceAll('_',' ')}</>}{event.note ? ` · ${event.note}` : ''}</p>
           </div>)}</div>
           <h3 ref={chatAnchor} tabIndex={-1}>Order chat{selectedAlert?` · ${chatText(selectedAlert.unreadCount)}`:''}</h3>
           {selectedAlert && accessLevel==='full' && <button type="button" onClick={()=>void markOrderChatRead()} disabled={busy}>Mark chat read</button>}

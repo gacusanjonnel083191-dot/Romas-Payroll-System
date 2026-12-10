@@ -1,3 +1,4 @@
+import {printedTeamNote} from './teamNote.mjs'
 import html2canvas from 'html2canvas'
 import {strToU8, zipSync} from 'fflate'
 import {customerRetailInvoiceHtml} from '../../customer-ordering-preview/customer-invoice.mjs'
@@ -41,7 +42,7 @@ async function retailInvoicePngPage(invoice, order) {
     const doc = frame.contentDocument
     if (!doc) throw new Error('Could not prepare the invoice page.')
     doc.open()
-    doc.write(customerRetailInvoiceHtml(invoice, order).replace('</style>', `
+    doc.write(customerRetailInvoiceHtml(invoice, order, printedTeamNote(invoice, order)).replace('</style>', `
       html,body{box-sizing:border-box;width:100mm!important;max-width:none!important;margin:0!important;padding:0!important;background:#fff!important;font-size:13px!important;line-height:1.2!important}
       body{padding:1.5mm!important}.actions{display:none!important}header{padding-bottom:4px!important}
       h1{font-size:19px!important}.invoice-meta{font-size:10.5px!important}

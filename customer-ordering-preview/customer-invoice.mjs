@@ -9,7 +9,7 @@ const manilaDate = value => new Intl.DateTimeFormat('en-PH',{
   timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short',
 }).format(new Date(value))
 
-export function customerRetailInvoiceHtml(invoice, order) {
+export function customerRetailInvoiceHtml(invoice, order, staffNote = '') {
   if (!invoice || invoice.status !== 'active' || !/^RI-\d{4}-[0-9A-F]{12}$/.test(invoice.invoice_number)
     || !Array.isArray(invoice.items) || invoice.items.length === 0
     || !['pickup','delivery'].includes(invoice.fulfillment_type)
@@ -41,6 +41,7 @@ export function customerRetailInvoiceHtml(invoice, order) {
     body{font:14px Arial,sans-serif;color:#321a19;max-width:720px;margin:24px auto;padding:0 20px}header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:2px solid #96191d;padding-bottom:9px}h1{font-size:22px;margin:0;color:#96191d}h2{font-size:16px;margin:10px 0 4px}.brand p{margin:3px 0 0}.invoice-meta{text-align:right;font-size:12px;line-height:1.4}.details{line-height:1.4;margin:9px 0}.muted{color:#725d55;font-size:11px}.row{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid #eaded7}.row span:last-child{text-align:right;white-space:nowrap}.total{font-size:17px;font-weight:bold;border-top:2px solid #96191d}.invoice-paid-stamp{display:inline-block;border:2px solid #193d27;color:#193d27;padding:2px 5px;border-radius:3px;font-size:12px;font-weight:900;letter-spacing:.07em;vertical-align:middle}.balance-due{font-weight:800}.actions{margin-top:16px}button{border:0;border-radius:8px;background:#96191d;color:white;padding:11px 18px;font-weight:bold}@media print{body{margin:0;max-width:none}.actions{display:none}}
   </style></head><body><header><div class="brand"><h1>Roma’s Donuts</h1><p>Online order invoice</p></div><div class="invoice-meta"><strong>Invoice:</strong> ${esc(invoice.invoice_number)}<br><strong>Issued:</strong> ${esc(manilaDate(invoice.issued_at))}</div></header>
     <p class="details"><strong>Customer:</strong> ${esc(invoice.customer_name)} · <strong>Contact:</strong> ${esc(invoice.customer_phone)}<br><strong>Scheduled ${esc(invoice.fulfillment_type)}:</strong> ${esc(manilaDate(invoice.scheduled_at))}<br>${destination}<br><strong>Packaging:</strong> ${esc(invoice.packaging)}${invoice.order_notes ? `<br><strong>Order notes:</strong> ${esc(invoice.order_notes)}` : ''}</p>
+    ${staffNote ? `<div style="margin:6px 0;padding:6px;border:2px solid #701418;overflow-wrap:anywhere;word-break:break-word"><strong>TEAM NOTES</strong><div style="white-space:pre-wrap">${esc(staffNote)}</div></div>` : ''}
     <h2>Items</h2>${rows.join('')}
     <div class="row"><span>Items subtotal</span><span>${peso(subtotal)}</span></div><div class="row"><span>Delivery fee</span><span>${peso(fee)}</span></div><div class="row total"><span>${paid ? 'Total <strong class="invoice-paid-stamp">PAID</strong>' : 'Total due'}</span><span>${peso(total)}</span></div>
     ${paid ? `<div class="row balance-due"><span>Balance Due</span><span>${peso(0)}</span></div>` : ''}

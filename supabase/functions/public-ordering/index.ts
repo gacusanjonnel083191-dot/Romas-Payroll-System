@@ -296,7 +296,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     return error ? reply(503, {ok:false, message:'Message could not be saved.'}) : reply(200, {ok:true})
   }
 
-  if (!['staff-list','staff-retail-invoices','staff-get','staff-status','staff-phone-confirm','staff-message','staff-pay','staff-refund','staff-forecast','staff-ordering-set','staff-delivery-route','staff-delivery-quote','staff-invoice-review','staff-chat-badge','staff-chat-read'].includes(action)) return reply(400, {ok:false, message:'Unknown action.'})
+  if (!['staff-list','staff-retail-invoices','staff-get','staff-team-note','staff-status','staff-phone-confirm','staff-message','staff-pay','staff-refund','staff-forecast','staff-ordering-set','staff-delivery-route','staff-delivery-quote','staff-invoice-review','staff-chat-badge','staff-chat-read'].includes(action)) return reply(400, {ok:false, message:'Unknown action.'})
   const staff = await staffIdentity(admin, request)
   if (!staff) return reply(403, {ok:false, message:'Authorized ordering staff only.'})
   if (!canPerformStaffAction(staff.accessLevel, action)) {
@@ -467,6 +467,28 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
   if (action === 'staff-get') {
     const detail = await orderDetail(admin, orderId, true)
     return detail ? reply(200, {ok:true, order:detail}) : reply(404, {ok:false, message:'Order not found.'})
+  }
+  if (action === 'staff-team-note') {
+    const note = typeof body.note === 'string' ? body.note.trim() : null
+    if (note === null || note.length > 500 || note.includes('\0'))
+      return reply(422,{ok:false,message:'Use up to 500 characters for team notes.'})
+    const invoice = await admin.from('customer_order_retail_invoices').select('id,status')
+      .eq('order_id',orderId).maybeSingle()
+    if (invoice.error || !invoice.data || invoice.data.id !== body.invoiceId || invoice.data.status !== 'active')
+      return reply(409,{ok:false,message:'Reopen the active invoice before saving notes.'})
+    const last = await admin.from('customer_order_events').select('id,note').eq('order_id',orderId)
+      .eq('actor','staff').eq('new_status','team_note').order('created_at',{ascending:false})
+      .order('id',{ascending:false}).limit(1).maybeSingle()
+    if (last.error) return reply(503,{ok:false,message:'Could not check the latest note.'})
+    if (last.data?.note === note) return reply(200,{ok:true,noteId:last.data.id})
+    if (body.expectedNoteId !== (last.data?.id ?? null) || (!last.data && !note))
+      return reply(409,{ok:false,message:'Team notes changed. Reopen the order before editing.'})
+    // Append a staff-only event. Empty text clears the printed note while retaining history.
+    const {data,error} = await admin.from('customer_order_events').insert({
+      order_id:orderId,actor:'staff',actor_admin_user_id:staff.id,new_status:'team_note',note,
+    }).select('id').single()
+    return error || !data ? reply(503,{ok:false,message:'Could not save team notes.'})
+      : reply(200,{ok:true,noteId:data.id})
   }
   if (action === 'staff-phone-confirm') {
     const {data, error} = await admin.rpc('customer_confirm_order_phone', {
