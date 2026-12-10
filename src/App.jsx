@@ -7393,6 +7393,8 @@ export default function App() {
  const [unreadCount, setUnreadCount] = useState(0)
  const [notificationActionBusy, setNotificationActionBusy] = useState(false)
  const [adminDate, setAdminDate] = useState(today)
+ const markAbsentLock = useRef(false)
+ const [markingAbsent, setMarkingAbsent] = useState(false)
  const [absentEmployeeId, setAbsentEmployeeId] = useState('')
  const [absentDate, setAbsentDate] = useState(today)
  const [selectedEmployeeId, setSelectedEmployeeId] = useState('')
@@ -25232,6 +25234,20 @@ async function requestPushPermission() {
  })))
  }
  async function markAbsent() {
+ if (markAbsentLock.current) return
+ markAbsentLock.current = true
+ setMarkingAbsent(true)
+ try {
+  await saveEmployeeAbsence()
+ } catch (err) {
+  showToast('Could not confirm attendance. Reload before retrying. ' + (err?.message || ''), 'red')
+ } finally {
+  markAbsentLock.current = false
+  setMarkingAbsent(false)
+ }
+ }
+
+ async function saveEmployeeAbsence() {
  if (!absentEmployeeId||!absentDate) { showToast('Please select employee and date.','red'); return }
  const emp = employees.find(e=>e.id===absentEmployeeId)
  const { data:existing, error:existingError } = await supabase.from('attendance_logs').select('*').eq('employee_id', absentEmployeeId).eq('attendance_date', absentDate).maybeSingle()
@@ -25262,7 +25278,13 @@ async function requestPushPermission() {
    excess_break_minutes:0,
    selfie_in_url:null,
    selfie_out_url:null
-  }).eq('id', existing.id)
+  }).eq('id', existing.id).or('status.is.null,status.neq.Absent')
+    .or('time_in.is.null,time_out.is.null').select('id')
+  if (!result.error && !result.data?.length) {
+   showToast('Attendance changed. Review the refreshed record before retrying.', 'red')
+   await loadAdminLogs()
+   return
+  }
   error = result.error
   if (!error) {
    await supabase.from('break_logs').delete().eq('attendance_log_id', existing.id)
@@ -25278,11 +25300,16 @@ async function requestPushPermission() {
   const result = await supabase.from('attendance_logs').insert({ employee_id:absentEmployeeId, employee_code:emp?.employee_code||'', employee_name:emp?.full_name||'', attendance_date:absentDate, status:'Absent' })
   error = result.error
  }
+ if (error?.code === '23505') {
+  showToast('An attendance record already exists. Refreshing attendance.')
+  await loadAdminLogs()
+  return
+ }
  if (error) { showToast(' Failed: '+error.message,'red'); return }
  await logAudit('MARK ABSENT',admin?.full_name||'Admin',emp?.full_name||'',`Marked absent on ${absentDate}`)
  showToast(` ${emp?.full_name} marked Absent on ${absentDate}`)
  setAbsentEmployeeId('')
- loadAdminLogs()
+ await loadAdminLogs()
  }
  async function loadLeaveRequests() {
  const { data } = await supabase.from('leave_requests').select('*').eq('status', 'pending').order('created_at', { ascending:false })
@@ -31420,7 +31447,7 @@ async function computePayroll() {
   }
 
   const workedDays=workedDateKeys.length||0
-  const absentDays=logs?.filter(l=>l.status==='Absent').length||0
+  const absentDays = new Set((logs || []).filter(l => l.status === 'Absent').map(l => String(l.attendance_date).slice(0,10))).size
   const paidLeaveDays=leaves?.filter(isPaidLeaveRecord).reduce((s,l)=>s+getLeaveOverlapDays(l, payrollStart, payrollEnd),0)||0
   const unpaidLeaveDays=leaves?.filter(l=>!isPaidLeaveRecord(l)).reduce((s,l)=>s+getLeaveOverlapDays(l, payrollStart, payrollEnd),0)||0
   const payrollBasis = normalizePayrollBasis(emp.payroll_basis)
@@ -39081,9 +39108,9 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  <div style={{ background:'#fff8dc', border:'1px solid #f5c518', borderRadius:'10px', padding:'14px', marginBottom:'18px' }}>
  <h3 style={{ color:'#ca1b1b', margin:'0 0 10px', fontSize:'13px' }}>Mark Employee as Absent</h3>
  <div style={{ display:'flex', gap:'10px', flexWrap:'wrap', alignItems:'flex-end' }}>
- <div style={{ flex:1, minWidth:'160px' }}><EmployeeSelect value={absentEmployeeId} onChange={setAbsentEmployeeId} employees={employees} /></div>
- <input type="date" value={absentDate} onChange={e=>setAbsentDate(e.target.value)} style={{...inputStyle, width:'auto', marginBottom:0 }} />
- <button style={{...btnRed, width:'auto', padding:'10px 16px', marginTop:0 }} onClick={markAbsent}>MARK ABSENT</button>
+ <div style={{ flex:1, minWidth:'160px' }}><fieldset disabled={markingAbsent} style={{margin:0,padding:0,border:0,minWidth:0}}><EmployeeSelect value={absentEmployeeId} onChange={setAbsentEmployeeId} employees={employees} /></fieldset></div>
+ <input type="date" disabled={markingAbsent} value={absentDate} onChange={e=>setAbsentDate(e.target.value)} style={{...inputStyle, width:'auto', marginBottom:0 }} />
+ <button style={{...btnRed, width:'auto', padding:'10px 16px', marginTop:0 }} onClick={markAbsent} disabled={markingAbsent} aria-busy={markingAbsent}>{markingAbsent ? 'SAVING…' : 'MARK ABSENT'}</button>
  </div>
  </div>
  {adminLogs.length===0 && <p style={{ color:'#888' }}>No records for this date. Click LOAD to fetch.</p>}
