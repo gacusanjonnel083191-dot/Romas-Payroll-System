@@ -1,3 +1,4 @@
+import {christmasPartyPrice, isChristmasPartyItem} from '../supabase/functions/public-ordering/christmas-party-pricing.mjs';
 import {PRODUCT_IMAGES} from './product-images.mjs';
 const sprite = './assets/individual-price-list.png';
 
@@ -94,7 +95,6 @@ export const PRODUCTS = [
   ]),
 ];
 
-for (const product of PRODUCTS) product.cleanImage = PRODUCT_IMAGES[product.id];
 
 // Shells are a separate Filled product in the main system (₱26 each).
 for (const count of [6,12]) PRODUCTS.push({
@@ -103,6 +103,21 @@ for (const count of [6,12]) PRODUCTS.push({
   groupId:'shells', groupName:'Shells', optionLabel:`${count} pcs`,
   cleanImage:`./assets/flavor-boxes/${count===6?'shells-6-packed.png':'shells-12.png'}`,
 });
+PRODUCTS.push({
+  id:'assorted-bites-62', name:'Assorted Bites · 62 pcs', price:372,
+  category:'Box sets', type:'box', unitLabel:'box of 62', piecesPerUnit:62,
+  groupId:'assorted-bites', groupName:'Assorted Bites', optionLabel:'62 pcs',
+});
+for (const product of PRODUCTS) {
+  product.cleanImage ??= PRODUCT_IMAGES[product.id];
+  if (isChristmasPartyItem(product.id)) {
+    product.regularPrice = product.price;
+    Object.defineProperty(product, 'price', {
+      enumerable:true, get:() => christmasPartyPrice(product.id, product.regularPrice),
+    });
+  }
+}
+
 export const findProduct = id => PRODUCTS.find(product => product.id === id);
 
 // Group display cards only. Cart and checkout retain each size's existing SKU.

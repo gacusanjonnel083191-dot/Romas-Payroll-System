@@ -1,4 +1,5 @@
 export const PRODUCT_IMAGES = {
+  "assorted-bites-62": "./assets/products/christmas-assorted-bites-62.png",
   "double-choco": "./assets/products/double-choco.png",
   "nuts-kisses": "./assets/products/nuts-kisses.png",
   "choco-almonds": "./assets/products/choco-almonds.png",

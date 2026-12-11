@@ -69,3 +69,8 @@ input[readonly]{background:#f8f3ed;color:#4d2620}
 .sunday-contact p{margin:7px 0 14px;line-height:1.5}
 .sunday-contact-links{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .sunday-contact-links>a:not(.btn){color:#8c1016;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+
+/* Seasonal feature uses the existing product and cart controls. */
+.shell-promo{margin:1.25rem 0 1.75rem;padding:clamp(.75rem,2vw,1.4rem);border:1px solid #dce8df;border-radius:1rem;background:#f3f8f4;}
+.shell-promo .product-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-width:680px;}
+@media(max-width:420px){.shell-promo .product-grid{grid-template-columns:1fr;}}

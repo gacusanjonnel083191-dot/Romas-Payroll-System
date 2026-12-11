@@ -46185,6 +46185,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  // 7g of dry premix per piece unless the owner explicitly changes it.
  const BITE_SIZE_DRY_PREMIX_GRAMS = 7
  const DRY_PREMIX_GRAMS = {
+  'Assorted Bites': BITE_SIZE_DRY_PREMIX_GRAMS,
   'Choco Balls': BITE_SIZE_DRY_PREMIX_GRAMS,
   'Matcha Pops': BITE_SIZE_DRY_PREMIX_GRAMS,
   'Taro Pops': BITE_SIZE_DRY_PREMIX_GRAMS,
@@ -46350,7 +46351,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  const totalDryPremixKg = (safeNum(totalDryPremixG,0)/1000).toFixed(2)
 
  // Cutting/counting subtotal for the six same-size varieties marked by production.
- const smallDonutKeys = new Set(['chocoballs', 'matchapops', 'taropops', 'strawberrypops', 'bavarianpops', 'bavarianbites'])
+ const smallDonutKeys = new Set(['assortedbites', 'chocoballs', 'matchapops', 'taropops', 'strawberrypops', 'bavarianpops', 'bavarianbites'])
  const smallDonutRows = forecastRows.filter(row => smallDonutKeys.has(forecastNameKey(row.variant_name)))
  const smallDonutPieces = smallDonutRows.reduce((sum, row) => sum + getForecastRowTotal(row), 0)
  const smallDonutLastRow = smallDonutRows[smallDonutRows.length - 1]

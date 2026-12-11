@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {availableSlots, earliestOrderDate, firstFulfillmentDate, isSundayPreorderTooLate, feeForDistance, cartSubtotal, COVERAGE, BRANCH_NAMES, PICKUP_LOCATIONS, DELIVERY_HOURS} from '../logic.mjs';
+import {christmasPartyPrice} from '../../supabase/functions/public-ordering/christmas-party-pricing.mjs';
 import {PRODUCTS, findProduct, catalogCards} from '../catalog.mjs';
 import {PICKUP_HOURS, earliestOrderDate as serverEarliestOrderDate, validateSchedule} from '../../supabase/functions/public-ordering/rules.mjs';
 
@@ -88,7 +89,7 @@ test('uploaded menu prices calculate mixed piece and box quantities', () => {
   assert.equal(findProduct('circlet-snow').price, 13);
   assert.equal(findProduct('giant-donut').price, 219);
   assert.equal(findProduct('assorted-rings-6').price, 150);
-  assert.equal(findProduct('assorted-circlets-20').price, 260);
+  assert.equal(findProduct('assorted-circlets-20').regularPrice, 260);
   assert.equal(findProduct('bavarian-midnight-12').price, 336);
   assert.equal(findProduct('bavarian-pops-30').price, 180);
   assert.equal(findProduct('bavarian-pops-60').price, 360);
@@ -98,11 +99,11 @@ test('uploaded menu prices calculate mixed piece and box quantities', () => {
 
 test('box cards group all sizes without losing or duplicating orderable products', () => {
   const cards = catalogCards('box');
-  assert.equal(cards.length, 11);
+  assert.equal(cards.length, 12);
   assert.deepEqual(cards.flatMap(card => card.variants.map(p => p.id)), PRODUCTS.filter(p => p.type === 'box').map(p => p.id));
   assert.deepEqual(cards.find(p => p.name === 'Assorted Rings').variants.map(p => [p.optionLabel,p.price]), [['6 pcs',150],['12 pcs',300]]);
-  assert.deepEqual(cards.find(p => p.name === 'Assorted Circlets').variants.map(p => [p.optionLabel,p.price]), [['12 pcs',156],['20 pcs',260]]);
-  assert.equal(cartSubtotal(PRODUCTS, {'assorted-rings-6':2,'assorted-rings-12':1,'assorted-circlets-20':1}), 860);
+  assert.deepEqual(cards.find(p => p.name === 'Assorted Circlets').variants.map(p => [p.optionLabel,p.price]), [['12 pcs',156],['20 pcs',christmasPartyPrice('assorted-circlets-20',260)]]);
+  assert.equal(cartSubtotal(PRODUCTS, {'assorted-rings-6':2,'assorted-rings-12':1,'assorted-circlets-20':1}), 600 + christmasPartyPrice('assorted-circlets-20',260));
   assert.deepEqual(catalogCards('box','Bavarian Bites')[0].variants.map(p=>[p.id,p.optionLabel,p.price,p.piecesPerUnit]),[
     ['bavarian-bites-15','15 pcs',90,15],['bavarian-bites-30','30 pcs',180,30],
   ]);

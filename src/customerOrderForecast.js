@@ -16,6 +16,7 @@ const NAMED_VARIANTS = {
 
 export function productionVariantForProduct(productId) {
   const id = String(productId || '').trim().replace(/^event-(?:extra-)?/,'')
+  if (id === 'assorted-bites-62') return 'Assorted Bites'
   if (id === 'assorted-rings-6' || id === 'assorted-rings-12') return 'Rings'
   if (id === 'assorted-circlets-12' || id === 'assorted-circlets-20') return 'Glazed Circlets'
   if (RING_IDS.has(id)) return 'Rings'

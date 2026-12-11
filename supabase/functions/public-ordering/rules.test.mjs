@@ -5,8 +5,8 @@ import {DELIVERY_COVERAGE, PICKUP_HOURS, earliestOrderDate, isOrderDateAllowed, 
 import {PRODUCTS} from '../../../customer-ordering-preview/catalog.mjs';
 
 test('server catalog matches every preview SKU and price', () => {
-  assert.deepEqual(catalog, PRODUCTS.map(({id,name,price,unitLabel,piecesPerUnit,type}) =>
-    ({id,name,price,unitLabel,piecesPerUnit,type})));
+  assert.deepEqual(catalog, PRODUCTS.map(({id,name,price,regularPrice,unitLabel,piecesPerUnit,type}) =>
+    ({id,name,price:regularPrice??price,unitLabel,piecesPerUnit,type})));
 });
 
 test('the server recalculates quantities and rejects altered prices', () => {

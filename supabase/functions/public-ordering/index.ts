@@ -1,4 +1,5 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.105.4'
+import {CHRISTMAS_PARTY_END, christmasPartyPrice, christmasPartyPriceChanged, isChristmasPartyItem} from './christmas-party-pricing.mjs'
 import catalog from './catalog.json' with {type:'json'}
 import {readLimitedBody} from './request-body.mjs'
 import {consumeRateLimit, normalizePhoneForLimit} from './rate-limit.mjs'
@@ -165,6 +166,11 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       addressSearchAvailable:Boolean(Deno.env.get('OPENROUTESERVICE_API_KEY')),
       deliveryCoverage:DELIVERY_COVERAGE,
       orderingEnabled:control.enabled, phoneVerificationMethod:'staff_call',
+      christmasParty: {
+        endsAt: new Date(CHRISTMAS_PARTY_END).toISOString(),
+        prices: Object.fromEntries(catalog.filter(product => isChristmasPartyItem(product.id))
+          .map(product => [product.id, christmasPartyPrice(product.id, product.price)])),
+      },
       turnstileSiteKey:TURNSTILE_SITE_KEY})
   }
 
@@ -208,8 +214,12 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     const locationName = cleanText(body.pickupLocation, 120)
     const notes = cleanText(body.notes, 1000)
     const packaging = body.packaging === 'paper_bag' ? 'paper_bag' : 'box'
-    const priced = pricedItems(body.items, catalog)
+    const priceTime = Date.now()
+    const priced = pricedItems(body.items, catalog.map(product => ({
+      ...product, price:christmasPartyPrice(product.id, product.price, priceTime),
+    })))
     if (!name || !validPhone(phone) || !priced) return reply(422, {ok:false, message:'Check the customer and order items.'})
+    if (christmasPartyPriceChanged(body.items, priced.lines)) return reply(409, {ok:false, message:'Christmas box prices changed. Review the new total before sending your order again.'})
     if (isSundayPreorderTooLate(body.date)) return reply(422, {ok:false, message:'Sunday pickup and delivery orders close Friday at 4:00 PM Philippine time. Please choose another date or message Roma’s Donuts about Sunday availability.'})
     if (!isOrderDateAllowed(body.date)) return reply(422, {ok:false, message:'Same-day orders are unavailable. Order by 5:00 PM Philippine time for next-day pickup or delivery, or choose a later date.'})
     const forwardedIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || ''

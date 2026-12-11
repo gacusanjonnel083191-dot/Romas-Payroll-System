@@ -30,7 +30,7 @@ const appUpdateMetadata = () => ({
 const customerOrderingAssets = () => ({
   name: 'customer-ordering-assets',
   generateBundle() {
-    const paths = new Set(['logo.png', ...PRODUCTS.map(product => product.cleanImage.replace(/^\.\/assets\//, ''))])
+    const paths = new Set(['logo.png', 'products/christmas-circlets-20.png', ...PRODUCTS.map(product => product.cleanImage.replace(/^\.\/assets\//, ''))])
     for (const path of paths) {
       this.emitFile({
         type: 'asset',

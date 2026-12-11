@@ -502,5 +502,13 @@
     "unitLabel": "box of 12",
     "piecesPerUnit": 12,
     "type": "box"
+  },
+  {
+    "id": "assorted-bites-62",
+    "name": "Assorted Bites · 62 pcs",
+    "price": 372,
+    "unitLabel": "box of 62",
+    "piecesPerUnit": 62,
+    "type": "box"
   }
 ]
