@@ -429,7 +429,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       orderingControl(admin),
       admin.from('customer_ordering_control_events')
         .select('id,actor_name,old_enabled,new_enabled,created_at').order('id', {ascending:false}).limit(10),
-      admin.from('customer_pickup_locations').select('name,address').eq('is_active',true).order('name'),
+      admin.from('customer_pickup_locations').select('name,address').eq('is_active',true).not('latitude','is',null).not('longitude','is',null).order('name'),
       staff.isOwner && staff.accessLevel === 'full'
         ? admin.from('customer_order_retail_invoice_removals')
           .select('id,order_id,invoice_number,requested_at,invoice_snapshot')

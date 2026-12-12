@@ -39,7 +39,7 @@ test('server rejects same-day pickup and closes next-day orders at 5 PM Manila t
 test('server enforces each pickup point’s Manila days and hours', () => {
   const now = new Date('2026-10-15T08:00:00+08:00');
   const novo='Dagupan City - Arellano St. (Novo)';
-  const pamma='Dagupan City - Perez Blvd. (PAMMA)';
+  const bonuan='Dagupan City - Bonuan Gueset';
   const school='Dagupan City - Malued (St. Albert School)';
   const gas='Dagupan City - Malued (Centrum Gas)';
   assert.equal(Object.keys(PICKUP_HOURS).length,4);
@@ -47,9 +47,12 @@ test('server enforces each pickup point’s Manila days and hours', () => {
   assert.equal(validatePickupSchedule(novo,'2026-10-16','08:30',now),null);
   assert(validatePickupSchedule(novo,'2026-10-17','18:00',now)); // Saturday close
   assert.equal(validatePickupSchedule(novo,'2026-10-18','10:00',now),null); // Sunday
-  assert.equal(validatePickupSchedule(pamma,'2026-10-17','10:00',now),null); // Saturday
-  assert(validatePickupSchedule(pamma,'2026-10-16','17:00',now));
-  assert.equal(validatePickupSchedule(pamma,'2026-10-16','17:30',now),null);
+  assert(validatePickupSchedule(bonuan,'2026-10-17','09:00',now));
+  assert(validatePickupSchedule(bonuan,'2026-10-17','18:00',now));
+  assert.equal(validatePickupSchedule(bonuan,'2026-10-17','08:30',now),null);
+  assert.equal(validatePickupSchedule(bonuan,'2026-10-17','18:30',now),null);
+  assert.equal(validatePickupSchedule(bonuan,'2026-10-18','10:00',now),null);
+  assert.equal(validatePickupSchedule('Dagupan City - Perez Blvd. (PAMMA)','2026-10-16','10:00',now),null);
   assert(validatePickupSchedule(school,'2026-10-17','18:00',now));
   assert.equal(validatePickupSchedule(school,'2026-10-18','10:00',now),null);
   assert(validatePickupSchedule(gas,'2026-10-18','20:00',now)); // This location is open Sunday

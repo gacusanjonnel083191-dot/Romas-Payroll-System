@@ -3,7 +3,7 @@ export const DELIVERY_COVERAGE = ['Binmaley', 'Calasiao', 'Dagupan City', 'Manga
 // Confirmed customer pickup hours, in Asia/Manila. Sunday is 0.
 export const PICKUP_HOURS = Object.freeze({
   'Dagupan City - Arellano St. (Novo)': {days:[1,2,3,4,5,6], open:'09:00', close:'18:00', label:'Monday–Saturday, 9:00 AM–6:00 PM'},
-  'Dagupan City - Perez Blvd. (PAMMA)': {days:[1,2,3,4,5], open:'08:00', close:'17:00', label:'Monday–Friday, 8:00 AM–5:00 PM'},
+  'Dagupan City - Bonuan Gueset': {days:[1,2,3,4,5,6], open:'09:00', close:'18:00', label:'Monday–Saturday, 9:00 AM–6:00 PM'},
   'Dagupan City - Malued (St. Albert School)': {days:[1,2,3,4,5,6], open:'09:00', close:'18:00', label:'Monday–Saturday, 9:00 AM–6:00 PM'},
   'Dagupan City - Malued (Centrum Gas)': {days:[0,1,2,3,4,5,6], open:'08:00', close:'20:00', label:'Daily, 8:00 AM–8:00 PM'},
 });

@@ -87,7 +87,7 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
  if(action==='event-staff-list'){
   const [{data,error},origins]=await Promise.all([
    admin.from(TABLE).select('id,customer_name,occasion,event_date,event_time,package_id,guest_count,status,reviewed_at,created_at,customer_order_id,linked_order:customer_orders!event_preorders_customer_order_id_fkey(status,scheduled_at)').order('created_at',{ascending:false}).limit(75),
-   admin.from('customer_pickup_locations').select('name').eq('is_active',true).order('name'),
+   admin.from('customer_pickup_locations').select('name').eq('is_active',true).not('latitude','is',null).not('longitude','is',null).order('name'),
   ])
   if(error||origins.error)return fail(503,'Could not load event requests.')
   const rows=data||[]
