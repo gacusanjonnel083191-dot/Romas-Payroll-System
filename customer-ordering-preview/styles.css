@@ -74,3 +74,49 @@ input[readonly]{background:#f8f3ed;color:#4d2620}
 .shell-promo{margin:1.25rem 0 1.75rem;padding:clamp(.75rem,2vw,1.4rem);border:1px solid #dce8df;border-radius:1rem;background:#f3f8f4;}
 .shell-promo .product-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-width:680px;}
 @media(max-width:420px){.shell-promo .product-grid{grid-template-columns:1fr;}}
+
+/* Seasonal storefront: strictly visual, and scoped to the Manila date flag. */
+#app[data-christmas-look]{min-height:100vh;background:#fcf9f1}
+[data-christmas-look] .topbar{background:#113d2f;box-shadow:0 5px 18px #102f2729}
+[data-christmas-look] .demo-ribbon{background:#f2e3b9;color:#41321d}
+[data-christmas-look] .btn-primary{background:#215642;color:#fff}
+[data-christmas-look] .btn-primary:hover{background:#103b2c}
+[data-christmas-look] .shell-promo{background:#f1f6ee;border-color:#cedbca}
+[data-christmas-look] .shell-promo .pill{background:#18513d;color:#fff}
+[data-christmas-look] .shell-promo .price{color:#153e2d}
+[data-christmas-look] .shell-promo .product-bottom{flex-wrap:wrap;gap:6px 10px}
+.holiday-saving{display:inline-block;border-radius:99px;background:#f3e5b7;color:#4a3314;font-size:.75rem;font-weight:800;padding:.28rem .6rem}
+#holiday-offers{scroll-margin-top:105px}
+[data-christmas-look] .holiday-hero{isolation:isolate;grid-template-columns:1.03fr .97fr;background:radial-gradient(ellipse at 77% 37%,#32644c 0,#184634 42%,#0d3327 86%);box-shadow:0 16px 36px #163e3127;min-height:372px}
+.holiday-hero:after{content:"";position:absolute;inset:11px;border:1px solid #eac77d55;border-radius:20px;pointer-events:none}
+.holiday-kicker{display:inline-flex;align-items:center;gap:.45rem;color:#f8e0a6;font-size:11px;font-weight:800;letter-spacing:.17em}
+.holiday-kicker span{font-size:17px}
+[data-christmas-look] .holiday-hero h1{color:#fff9e4;margin:.25em 0 .2em}
+[data-christmas-look] .holiday-hero p{color:#f7eede;margin:.35em 0}
+.holiday-hero .btn-yellow{background:#f5d17b;color:#332612}
+.holiday-hero .btn-yellow:hover{background:#ffe199}
+.holiday-hero .btn-outline{color:#fffaf0;background:#153e30;border-color:#f4dab88c}
+.holiday-hero .btn-outline:hover{background:#265740}
+.holiday-hero-note{color:#f6e8c9;margin-top:15px;font-size:.75rem;font-weight:600}
+.holiday-art{position:relative;display:block;min-height:330px;margin:12px 26px 12px 0}
+.holiday-art:before{content:"";position:absolute;border:1px solid #f5d98e54;border-radius:50%;width:70%;aspect-ratio:1;top:10%;left:16%;pointer-events:none}
+.holiday-photo{position:absolute;margin:0;width:47%;aspect-ratio:1;overflow:hidden;border:4px solid #fff4d6;border-radius:14%;background:#f7efe1;box-shadow:0 17px 32px #09251bd0}
+.holiday-photo img{width:100%;height:100%;display:block;object-fit:cover}
+.holiday-photo-a{top:13%;left:5%;transform:rotate(-8deg)}
+.holiday-photo-b{right:7%;bottom:12%;transform:rotate(8deg)}
+.holiday-spark{position:absolute;z-index:2;color:#f4d78b;line-height:1}
+.holiday-spark-one{top:9%;right:20%;font-size:52px}
+.holiday-spark-two{bottom:11%;left:8%;font-size:22px}
+.holiday-spark-three{top:16%;right:10%;font-size:18px}
+@media(max-width:760px){
+  [data-christmas-look] .holiday-hero{grid-template-columns:1fr;min-height:0}
+  .holiday-hero .hero-content{padding:26px 23px 0}
+  .holiday-hero .hero-cta{margin-top:15px}
+  .holiday-art{width:min(92%,410px);height:clamp(146px,49vw,218px);min-height:0;margin:0 auto 6px}
+  .holiday-art:before{width:42%;top:3%;left:29%}
+  .holiday-photo{width:39%;border-width:3px}
+  .holiday-photo-a{left:12%;top:9%}
+  .holiday-photo-b{right:12%;bottom:10%}
+  .holiday-spark-one{font-size:29px}
+  .holiday-spark-two{font-size:16px}
+}
