@@ -1,6 +1,6 @@
 import {PH_TZ, COVERAGE, BRANCH_NAMES, PICKUP_LOCATIONS, DELIVERY_HOURS, phDate, firstFulfillmentDate, isSundayFulfillmentDate, isSundayPreorderTooLate, availableSlots, feeForDistance, haversineKm, cartSubtotal} from './logic.mjs?v=sunday-preorders-4pm-20261117';
 import {CHRISTMAS_LOOK_END, christmasLookActive} from './christmas-look.mjs';
-import {christmasPartyActive, christmasPartyPrice, isChristmasPartyItem} from '../supabase/functions/public-ordering/christmas-party-pricing.mjs';
+import {CHRISTMAS_PARTY_END, christmasPartyActive, christmasPartyPrice, isChristmasPartyItem} from '../supabase/functions/public-ordering/christmas-party-pricing.mjs';
 import {PRODUCTS, findProduct, catalogCards} from './catalog.mjs?v=small-box-prices-20261015';
 import {LIVE_ORDERING, liveCall, newOrderCredential, normalizeLiveOrder} from './live-client.mjs';
 import {customerPaymentReceiptHtml, customerRefundReceiptHtml} from './customer-receipt.mjs';
@@ -53,6 +53,10 @@ let page = 'shop';
 let staffView = 'orders';
 let catalogMode = 'piece';
 let searchTerm = '';
+let menuCategory = '';
+let shopDialog = null;
+let dialogOpener = null;
+const MENU_CATEGORIES = ['Bites & pops','Glaze Circlets','Rings','Filled','Premium','Giant'];
 const boxPreviews = {};
 let selectedId = db.orders[0]?.id || null;
 let cart = {};
@@ -70,7 +74,7 @@ const formatDate = value => value ? new Intl.DateTimeFormat('en-PH',{timeZone:PH
 const formatTime = value => value ? new Intl.DateTimeFormat('en-PH',{hour:'numeric',minute:'2-digit',hour12:true,timeZone:PH_TZ}).format(new Date(`2026-01-01T${value}:00+08:00`)) : '';
 function save(){ if(!LIVE_ORDERING)localStorage.setItem(KEY,JSON.stringify(db)); }
 function notify(message){ document.querySelector('.toast')?.remove(); const el=document.createElement('div');el.className='toast';el.textContent=message;document.body.appendChild(el);clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.remove(),3500); }
-function nav(to){ if(to!=='events'&&eventCredential){eventCredential=null;history.replaceState(null,'',location.pathname+location.search);} page=to; error=''; window.scrollTo({top:0,behavior:'smooth'}); render(); if(LIVE_ORDERING&&to==='orders')void refreshLiveOrders(); if(LIVE_ORDERING&&to==='checkout')void refreshLiveConfig(); }
+function nav(to){ shopDialog=null;dialogOpener=null; if(to!=='events'&&eventCredential){eventCredential=null;history.replaceState(null,'',location.pathname+location.search);} page=to; error=''; window.scrollTo({top:0,behavior:'smooth'}); render(); if(LIVE_ORDERING&&to==='orders')void refreshLiveOrders(); if(LIVE_ORDERING&&to==='checkout')void refreshLiveConfig(); }
 function cartCount(){ return Object.values(cart).reduce((a,b)=>a+b,0); }
 function subtotal(){ return cartSubtotal(PRODUCTS,cart); }
 function currentBranch(){ return db.settings.branches[draft.branch]; }
@@ -81,42 +85,61 @@ function quoteTotal(){ return subtotal()+(draft.type==='delivery' ? draft.quote?
 function itemRows(items){ return items.map(item=>`<div class="summary-line"><span>${esc(item.name)} × ${item.quantity} ${esc(item.unitLabel||'')}</span><strong>${money(item.quantity*item.unitPrice)}</strong></div>`).join(''); }
 
 function renderHeader(){return `<header class="topbar"><div class="top-inner"><div class="brand"><img src="./assets/logo.png" alt="Roma's Donuts logo"><span>Roma's Donuts</span></div><nav class="nav" aria-label="Ordering navigation"><button data-nav="shop" class="${['shop','checkout','events'].includes(page)?'active':''}">Order Now</button><button data-nav="orders" class="${page==='orders'?'active':''}">My orders</button>${LIVE_ORDERING?'<a href="/customer-ordering-preview/Romas-Ordering.apk" download="Romas-Ordering.apk" class="install-app-button">Download Android app</a>':`<button data-nav="staff" class="staff ${page==='staff'?'active':''}">Staff dashboard</button>`}</nav></div></header><div class="demo-ribbon">${LIVE_ORDERING?(liveDeliveryAvailable?'PICKUP & DELIVERY REQUESTS · Staff confirms every order':'PICKUP ORDERING · Orders are saved by Roma’s Donuts'):'INTERACTIVE PREVIEW · Menu prices from your uploaded sheets · Orders stay in this browser'}</div>`;}
-function productArt(p){
-  return `<div class="product-art clean-product-art"><img class="clean-product-photo" src="${esc(p.cleanImage)}" alt="${esc(p.name)}" loading="lazy" width="512" height="512"></div>`;
+function productArt(p, picker=true, featured=false){
+  const photo=`<img class="clean-product-photo" src="${esc(p.cleanImage)}" alt="${picker?'':esc(p.name)}" loading="lazy" width="512" height="512">`;
+  return picker?`<button type="button" class="product-art clean-product-art photo-picker" data-pick-product="${esc(p.id)}" ${featured?'data-featured-photo':''} aria-label="Choose quantity for ${esc(p.name)}">${photo}</button>`:`<div class="product-art clean-product-art">${photo}</div>`;
 }
-function quantityEditor(p){return `<div class="qty-editor"><button data-action="dec" data-id="${p.id}" aria-label="Remove one ${esc(p.name)}">−</button><input data-qty="${p.id}" aria-label="Quantity of ${esc(p.name)}" type="number" min="0" max="999" step="1" value="${cart[p.id]||0}"><button data-action="add" data-id="${p.id}" aria-label="Add one ${esc(p.name)}">+</button></div><div class="line-total">Total: <strong data-line-total="${p.id}">${money((cart[p.id]||0)*p.price)}</strong></div>`;}
+function quickQuantity(p){
+  const qty=cart[p.id]||0;
+  return `<div class="quick-qty">${qty?`<button type="button" data-action="dec" data-id="${p.id}" aria-label="Remove one ${esc(p.name)}">−</button><span aria-label="Quantity">${qty}</span>`:''}<button type="button" data-action="add" data-id="${p.id}" aria-label="Add one ${esc(p.name)}" ${qty>=999?'disabled':''}>+</button></div>`;
+}
 function productCard(p){
   if(p.variants){
     const selected=p.variants.find(variant=>variant.id===boxPreviews[p.id])||p.variants[0];
     const hasSizePhotos=new Set(p.variants.map(variant=>variant.cleanImage)).size>1;
-    return `<article class="product-card box-group-card">${productArt({...p,cleanImage:selected.cleanImage,name:selected.name})}<div class="product-content"><h3>${esc(p.name)}</h3><div class="box-options">${p.variants.map(variant=>`<section class="box-option" aria-label="${esc(variant.name)}"><div class="box-option-heading">${hasSizePhotos?`<button type="button" class="box-size-preview" data-box-photo="${variant.id}" data-box-group="${p.id}" aria-pressed="${selected.id===variant.id}" aria-label="View ${esc(variant.name)} box photo">${esc(variant.optionLabel)}</button>`:`<span>${esc(variant.optionLabel)}</span>`}<strong>${money(variant.price)}</strong></div>${quantityEditor(variant)}</section>`).join('')}</div></div></article>`;
+    return `<article class="product-card box-group-card">${productArt(selected)}<div class="product-content"><h3>${esc(p.name)}</h3><div class="box-options">${p.variants.map(variant=>`<section class="box-option" aria-label="${esc(variant.name)}"><div class="box-option-heading">${hasSizePhotos?`<button type="button" class="box-size-preview" data-box-photo="${variant.id}" data-box-group="${p.id}" aria-pressed="${selected.id===variant.id}" aria-label="View ${esc(variant.name)} box photo">${esc(variant.optionLabel)}</button>`:`<span>${esc(variant.optionLabel)}</span>`}<strong>${money(variant.price)}</strong></div>${quickQuantity(variant)}</section>`).join('')}</div></div></article>`;
   }
-  return `<article class="product-card">${productArt(p)}<div class="product-content"><h3>${esc(p.name)}</h3><div class="product-bottom"><span class="price">${money(p.price)}<small> / ${esc(p.unitLabel)}</small></span></div>${quantityEditor(p)}</div></article>`;
+  return `<article class="product-card">${productArt(p)}<div class="product-content"><h3>${esc(p.name)}</h3><div class="product-bottom"><span class="price">${priceShort(p.price)}</span>${quickQuantity(p)}</div></div></article>`;
 }
+const priceShort = n => `₱${Number(n).toLocaleString('en-PH',{maximumFractionDigits:2})}`;
 function hasLoosePieces(){return PRODUCTS.some(p=>p.type==='piece'&&cart[p.id]>0);}
 function packagingPicker(){return hasLoosePieces()?`<div class="packaging-picker"><strong>Packaging for loose pieces</strong><div class="choice-row"><button type="button" class="choice ${draft.packaging==='box'?'active':''}" data-packaging="box">📦 Box</button><button type="button" class="choice ${draft.packaging==='paper_bag'?'active':''}" data-packaging="paper_bag">🛍 Paper bag</button></div><p class="hint">Prepacked box sets include their box. Box packaging is included with prepacked sets.</p></div>`:'<p class="hint">Box sets already include their box.</p>';}
-function cartPanel(){const rows=PRODUCTS.filter(p=>cart[p.id]>0).map(p=>`<div class="cart-row"><span class="name">${esc(p.name)}<br><small>${money(p.price)} / ${esc(p.unitLabel)}</small></span><span class="qty-controls"><button data-action="dec" data-id="${p.id}" aria-label="Remove one ${esc(p.name)}">−</button><strong data-cart-qty="${p.id}">${cart[p.id]}</strong><button data-action="add" data-id="${p.id}" aria-label="Add one ${esc(p.name)}">+</button></span></div>`).join('');return `<aside class="cart-panel"><h3>Your order <span class="pill" data-cart-count>${cartCount()} ${cartCount()===1?'item':'items'}</span></h3>${rows||'<div class="empty">Start with something sweet. Your picks will appear here.</div>'}<div class="money-row total"><span>Subtotal</span><span data-subtotal>${money(subtotal())}</span></div>${cartCount()?packagingPicker():''}<p class="hint">${LIVE_ORDERING?(liveDeliveryAvailable?'Pickup and delivery requests. Pay when you receive your confirmed order.':'Pickup orders only. Pay when you receive your order.'):'Delivery fee is calculated at checkout. Pay when you receive your order.'}</p><button class="btn btn-primary wide" data-nav="checkout" ${!cartCount()?'disabled':''}>Continue to checkout →</button></aside>`;}
-function christmasPartySection(){
-  if(!christmasPartyActive() || searchTerm.trim()) return '';
+function cartPanel(){const rows=PRODUCTS.filter(p=>cart[p.id]>0).map(p=>`<div class="cart-row"><span class="name">${esc(p.name)}<br><small>${money(p.price)} / ${esc(p.unitLabel)}</small></span><span class="qty-controls"><button data-action="dec" data-id="${p.id}" aria-label="Remove one ${esc(p.name)}">−</button><strong data-cart-qty="${p.id}">${cart[p.id]}</strong><button data-action="add" data-id="${p.id}" aria-label="Add one ${esc(p.name)}">+</button></span></div>`).join('');return `<aside class="cart-panel"><h3 id="shop-dialog-title">Your order <span class="pill" data-cart-count>${cartCount()} ${cartCount()===1?'item':'items'}</span></h3>${rows||'<div class="empty">Start with something sweet. Your picks will appear here.</div>'}<div class="money-row total"><span>Subtotal</span><span data-subtotal>${money(subtotal())}</span></div>${cartCount()?packagingPicker():''}<p class="hint">${LIVE_ORDERING?(liveDeliveryAvailable?'Pickup and delivery requests. Pay when you receive your confirmed order.':'Pickup orders only. Pay when you receive your order.'):'Delivery fee is calculated at checkout. Pay when you receive your order.'}</p><button class="btn btn-primary wide" data-nav="checkout" ${!cartCount()?'disabled':''}>Continue to checkout →</button></aside>`;}
+function featuredOffers(){
+  const promo=christmasPartyActive();
   const products=['assorted-circlets-20','assorted-bites-62'].map(findProduct);
-  const cards=products.map(p=>`<article class="product-card">${productArt({...p,cleanImage:p.id==='assorted-circlets-20'?'./assets/products/christmas-circlets-20.png':p.cleanImage})}<div class="product-content"><h3>${p.id==='assorted-circlets-20'?'Glazed Circlets': 'Assorted Bites'} · ${p.piecesPerUnit} pcs</h3><div class="product-bottom"><span class="price">${money(p.price)} <small>/ box</small> <small><del>${money(p.regularPrice)}</del></small></span><span class="holiday-saving">Save ${money(p.regularPrice-p.price)}</span></div>${quantityEditor(p)}</div></article>`).join('');
-  return `<section class="shell-promo" id="holiday-offers" aria-label="Christmas Party Boxes"><div class="section-head"><div><span class="pill">CHRISTMAS PROMO</span><h2>Christmas Party Boxes</h2><p>Order by December 15 at 11:59 PM Philippine time for promo pricing.</p></div></div><div class="product-grid">${cards}</div></section>`;
+  const cards=products.map(p=>{
+    const isCirclets=p.id==='assorted-circlets-20';
+    const photo=isCirclets?'./assets/products/christmas-circlets-20.png':p.cleanImage;
+    return `<article class="product-card featured-card">${productArt({...p,cleanImage:photo},true,true)}<div class="product-content"><h3>${isCirclets?'Glazed Circlets':'Assorted Bites'} · ${p.piecesPerUnit} pcs</h3><div class="featured-prices"><strong>${priceShort(p.price)}</strong>${promo?`<del>${priceShort(p.regularPrice)}</del><span class="holiday-saving">Save ${priceShort(p.regularPrice-p.price)}</span>`:''}</div>${quickQuantity(p)}</div></article>`;
+  }).join('');
+  return `<section id="holiday-offers" class="featured-offers" aria-labelledby="featured-title"><div class="shop-section-title"><h2 id="featured-title">Featured Offers</h2>${promo?'<span class="featured-deadline">Promo ends Dec. 15, 11:59 p.m. PHT</span>':''}</div><div class="featured-grid">${cards}</div></section>`;
 }
-function shopHero(promo) {
-  if (!christmasLookActive()) return `<section class="hero"><div class="hero-content"><span class="eyebrow">Fresh moments start here</span><h1>Donuts for<br>every day.</h1><p>Choose your favorites at least a day ahead, and let Roma's Donuts take care of the rest.</p><div class="hero-cta"><button class="btn btn-yellow" data-action="scroll-menu">Explore the menu ↓</button><button class="btn btn-outline" data-nav="orders">Track an order</button></div></div><div class="hero-art"><img src="./assets/logo.png" alt="Roma's Donuts"></div></section>`;
-  return `<section class="hero holiday-hero"><div class="hero-content">
-    <span class="holiday-kicker"><span aria-hidden="true">✦</span> CHRISTMAS AT ROMA’S</span>
-    <h1>May handaan?<br>May Roma’s.</h1>
-    <p>Donuts to share at classroom parties, office gatherings, and family celebrations.</p>
-    <div class="hero-cta"><button type="button" class="btn btn-yellow" data-action="${promo?'scroll-christmas':'scroll-menu'}">${promo?'Shop Christmas offers':'Explore the menu'} ↓</button><button type="button" class="btn btn-outline" data-nav="orders">Track an order</button></div>
-    <div class="holiday-hero-note">${promo?'Party box promo ends Dec. 15, 11:59 p.m. Philippine time.':'Pre-order for pickup or request delivery.'}</div>
-  </div><div class="holiday-art" aria-hidden="true">
-    <span class="holiday-spark holiday-spark-one">✧</span><span class="holiday-spark holiday-spark-two">✦</span><span class="holiday-spark holiday-spark-three">✧</span>
-    <figure class="holiday-photo holiday-photo-a"><img src="./assets/products/christmas-circlets-20.png" alt="" width="512" height="512"></figure>
-    <figure class="holiday-photo holiday-photo-b"><img src="./assets/products/christmas-assorted-bites-62.png" alt="" width="512" height="512"></figure>
-  </div></section>`;
+function quantityDialog(){
+  if(!shopDialog) return '';
+  if(shopDialog.kind==='cart')return `<dialog class="shop-dialog" aria-labelledby="shop-dialog-title"><button type="button" class="shop-dialog-close" data-close-shop aria-label="Close cart" autofocus>×</button>${cartPanel()}</dialog>`;
+  const p=findProduct(shopDialog.id);
+  if(!p) return '';
+  const remaining=999-(cart[p.id]||0);
+  return `<dialog class="shop-dialog" aria-labelledby="shop-dialog-title"><section class="product-dialog"><button type="button" class="shop-dialog-close" data-close-shop aria-label="Close quantity picker" autofocus>×</button>${productArt({...p,cleanImage:shopDialog.featured&&p.id==='assorted-circlets-20'?'./assets/products/christmas-circlets-20.png':p.cleanImage},false)}<h2 id="shop-dialog-title">${esc(p.name)}</h2><p>${priceShort(p.price)} / ${esc(p.unitLabel)}</p><div class="dialog-qty-row"><label for="pick-qty">Quantity to add</label><div class="quick-qty"><button type="button" data-pick-step="-1" aria-label="Decrease quantity">−</button><input id="pick-qty" inputmode="numeric" type="number" min="1" max="${remaining}" step="1" value="1" ${remaining<1?'disabled':''}><button type="button" data-pick-step="1" aria-label="Increase quantity">+</button></div></div><button type="button" class="btn btn-primary wide" data-pick-commit ${remaining<1?'disabled':''}>Add to Cart <span data-pick-total>${priceShort(p.price)}</span></button></section></dialog>`;
 }
-function renderShop(){const promo=christmasPartySection();const visible=catalogCards(catalogMode,searchTerm).map(card=>promo&&catalogMode==='box'?{...card,variants:card.variants.filter(p=>!isChristmasPartyItem(p.id))}:card).filter(card=>!card.variants||card.variants.length);return `<main class="shell">${shopHero(Boolean(promo))}<div class="benefits"><div class="benefit"><span class="icon">📅</span>Plan your pickup ahead</div><div class="benefit"><span class="icon">📍</span>${LIVE_ORDERING&&liveDeliveryAvailable?'Pickup in Dagupan, or request delivery':'Pickup in Dagupan'}</div><div class="benefit"><span class="icon">💬</span>Chat with our team about your order</div></div>${sundayContactNotice()}${eventConfig?.enabled?`<nav class="catalog-tabs" aria-label="Order type"><button data-nav="shop" class="active" aria-pressed="true">Donuts</button><button data-nav="events" aria-pressed="false">Event Packages</button></nav>`:''}${promo}<div class="section-head" id="menu"><div><span class="pill">ROMA'S DONUTS MENU</span><h2>Pick your favorites</h2><p>Choose individual donuts or ready-to-share boxes.</p></div></div><div class="catalog-tabs"><button class="${catalogMode==='piece'?'active':''}" data-catalog="piece">Per piece</button><button class="${catalogMode==='box'?'active':''}" data-catalog="box">Per box</button><input id="menu-search" type="search" placeholder="Search the menu…" value="${esc(searchTerm)}" aria-label="Search menu"></div><div class="catalog-layout"><div class="product-grid">${visible.length?visible.map(productCard).join(''):'<div class="empty">No matching menu items.</div>'}</div>${cartPanel()}</div></main>`;}
+function renderShop(){
+  const cards=catalogCards(catalogMode,searchTerm);
+  const visible=catalogMode==='piece'?cards.filter(p=>!menuCategory||p.category===menuCategory).sort((a,b)=>a.price-b.price||a.name.localeCompare(b.name)):cards;
+  const festive=christmasLookActive();
+  return `<main class="shell compact-shop">
+    <section class="compact-welcome"><div><h1>${festive?'May handaan? May Roma’s.':'Choose your donuts'}</h1><p>Tap a photo to choose a quantity, or use + to add one.</p></div>${festive?'<span aria-hidden="true">✦</span>':''}</section>
+    ${featuredOffers()}
+    <section id="menu" aria-labelledby="menu-title"><div class="shop-section-title"><h2 id="menu-title">Donut menu</h2>${catalogMode==='piece'?'<span>Lowest price first</span>':''}</div>
+     <div class="menu-controls"><input id="menu-search" type="text" inputmode="search" autocomplete="off" placeholder="Search flavors or boxes…" value="${esc(searchTerm)}" aria-label="Search menu">
+     <nav class="catalog-tabs compact-tabs" aria-label="Order type"><button type="button" class="${catalogMode==='piece'?'active':''}" data-catalog="piece" aria-pressed="${catalogMode==='piece'}">Per piece</button><button type="button" class="${catalogMode==='box'?'active':''}" data-catalog="box" aria-pressed="${catalogMode==='box'}">Party Boxes</button>${eventConfig?.enabled?'<button type="button" data-nav="events">Event Packages</button>':''}</nav></div>
+     ${catalogMode==='piece'?`<div class="category-tabs" role="group" aria-label="Filter donut varieties">${['',...MENU_CATEGORIES].map(c=>`<button type="button" data-menu-category="${esc(c)}" aria-pressed="${menuCategory===c}">${esc(c||'All')}</button>`).join('')}</div>`:''}
+     <div class="product-grid ${catalogMode==='box'?'compact-boxes':'compact-pieces'}">${visible.length?visible.map(productCard).join(''):'<div class="empty">No matching items. Try another flavor or category.</div>'}</div></section>
+    <details class="shop-sunday"><summary>Ordering for Sunday?</summary>${sundayContactNotice()}</details>
+    ${cartCount()?`<div class="cart-dock"><button type="button" data-open-cart><span><small>${cartCount()} ${cartCount()===1?'item':'items'} · Subtotal</small><strong data-subtotal>${money(subtotal())}</strong></span><strong>View Cart ›</strong></button></div>`:''}
+    ${quantityDialog()}
+  </main>`;
+}
 function field(label,name,placeholder='',required=false,type='text',extra=''){return `<div class="field"><label for="${name}">${label}${required?' *':''}</label><input id="${name}" name="${name}" data-field="${name}" type="${type}" placeholder="${placeholder}" value="${esc(draft[name]||'')}" ${required?'required':''} ${extra}></div>`;}
 function sundayContactNotice(selected=false, tooLate=false){
   return `<div class="sunday-contact${tooLate?' selected':''}" ${tooLate?'role="status"':''}><strong>${tooLate?'The online deadline for this Sunday has passed.':selected?'Sunday pre-order selected.':'Planning an order for Sunday?'}</strong><p>Sunday pickup and delivery requests close Friday at 4:00 PM Philippine time. ${tooLate?'Message Roma’s Donuts to ask about availability.':'Choose an available Sunday time at checkout. Pickup hours vary by location.'}</p><div class="sunday-contact-links"><a class="btn btn-outline" href="https://m.me/romasdonuts" target="_blank" rel="noopener noreferrer">Message Roma’s Donuts ↗</a><a href="https://www.facebook.com/romasdonuts" target="_blank" rel="noopener noreferrer">Visit our Facebook page</a></div></div>`;
@@ -216,12 +239,20 @@ async function mountTurnstile(){
 }
 function render(){
   app.toggleAttribute('data-christmas-look', christmasLookActive());
+  app.toggleAttribute('data-compact-shop', page==='shop');
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content',christmasLookActive()?'#113d2f':'#a71919');
   eventCleanup?.(); eventCleanup=null;
   if(map){map.destroy();map=null;}
   if(turnstileWidgetId!==null&&window.turnstile){try{window.turnstile.remove(turnstileWidgetId)}catch{/* The old widget may already have been removed. */}}
   turnstileWidgetId=null;turnstileToken='';
   app.innerHTML=renderHeader()+(page==='shop'?renderShop():page==='checkout'?renderCheckout():page==='orders'?renderOrders():page==='events'?'<main class="shell"><nav class="catalog-tabs" aria-label="Order type"><button data-nav="shop" aria-pressed="false">Donuts</button><button data-nav="events" class="active" aria-pressed="true">Event Packages</button></nav><section data-event-preorder-root></section></main>':renderStaff())+`<footer class="footer"><strong>Roma's Donuts</strong> · ${LIVE_ORDERING?'Orders are submitted for staff confirmation':'Customer ordering concept · Local interactive preview, not a live ordering service'}</footer>`;
+  const dialog=app.querySelector('.shop-dialog');
+  if(dialog){
+    dialog.showModal();
+    if(shopDialog.kind==='product') updatePickQuantity();
+    dialog.addEventListener('cancel',event=>{event.preventDefault();closeShopDialog();});
+    dialog.addEventListener('click',event=>{if(event.target===dialog)closeShopDialog();});
+  }
   if(page==='checkout'&&draft.type==='delivery')initMap();
   if(page==='checkout'&&turnstileSiteKey)void mountTurnstile();
   if(page==='events'&&eventConfig?.enabled)eventCleanup=mountEventPreorders(app.querySelector('[data-event-preorder-root]'),{config:eventConfig,call:liveCall,newCredential:newOrderCredential,loadTurnstile,initialCredential:eventCredential,addressSearchAvailable:liveAddressSearchAvailable});
@@ -346,7 +377,51 @@ function createOrder(form){if(LIVE_ORDERING){void submitLiveOrder(form);return;}
 
 function updateLiveTotals(){document.querySelectorAll('[data-subtotal]').forEach(el=>{el.textContent=money(subtotal());});document.querySelectorAll('[data-cart-count]').forEach(el=>{el.textContent=`${cartCount()} ${cartCount()===1?'item':'items'}`;});document.querySelectorAll('[data-line-total]').forEach(el=>{const p=findProduct(el.dataset.lineTotal);if(p)el.textContent=money((cart[p.id]||0)*p.price);});}
 
-app.addEventListener('click',event=>{const target=event.target.closest('button');if(!target)return;if(target.dataset.addressIndex!==undefined){const item=addressMatches[Number(target.dataset.addressIndex)];if(item){++addressRequestId;draft.address=item.label;draft.addressQuery=item.label;addressMatches=[];setPin({lat:item.latitude,lng:item.longitude},{lookup:false});}return;}if(target.dataset.boxPhoto){boxPreviews[target.dataset.boxGroup]=target.dataset.boxPhoto;render();return;}if(target.dataset.nav){if(LIVE_ORDERING&&target.dataset.nav==='staff'){window.location.assign('/public-ordering-staff.html');return;}nav(target.dataset.nav);return;}if(target.dataset.action==='scroll-christmas'){document.getElementById('holiday-offers')?.scrollIntoView({behavior:'smooth'});return;}if(target.dataset.action==='scroll-menu'){document.getElementById('menu')?.scrollIntoView({behavior:'smooth'});return;}if(target.dataset.catalog){catalogMode=target.dataset.catalog;searchTerm='';render();document.getElementById('menu')?.scrollIntoView();return;}if(target.dataset.packaging){draft.packaging=target.dataset.packaging;render();return;}if(target.dataset.action==='add'||target.dataset.action==='dec'){const id=target.dataset.id;const product=findProduct(id);if(!product)return;if(product.type==='box')boxPreviews[product.groupId]=id;cart[id]=Math.min(999,Math.max(0,(cart[id]||0)+(target.dataset.action==='add'?1:-1)));render();return;}if(target.dataset.type){draft.type=target.dataset.type;if(draft.type==='delivery'&&!BRANCH_NAMES.includes(draft.branch))draft.branch='Dagupan City';draft.quote=null;render();return;}if(target.dataset.select){selectedId=target.dataset.select;render();return;}if(target.dataset.staff){staffView=target.dataset.staff;render();return;}if(target.dataset.openStaff){selectedId=target.dataset.openStaff;staffView='selected';render();return;}if(target.dataset.action==='locate'){if(!navigator.geolocation){notify('Location is unavailable in this browser');return;}navigator.geolocation.getCurrentPosition(pos=>{setPin({lat:pos.coords.latitude,lng:pos.coords.longitude});notify('Pin placed at your current location');},()=>notify('Location permission was not granted'),{enableHighAccuracy:true,timeout:10000});}});
+function openShopDialog(kind,id,featured=false){
+  dialogOpener=kind==='cart'?'[data-open-cart]':`${featured?'.featured-offers ':'#menu '}[data-pick-product="${CSS.escape(id)}"]`;
+  shopDialog={kind,id,featured};
+  render();
+}
+function closeShopDialog(){
+  const opener=dialogOpener;
+  shopDialog=null;dialogOpener=null;
+  render();
+  if(opener) app.querySelector(opener)?.focus({preventScroll:true});
+}
+function updatePickQuantity(delta=0,normalize=false){
+  const product=findProduct(shopDialog?.id);
+  const input=app.querySelector('#pick-qty');
+  if(!product||!input)return 0;
+  const remaining=999-(cart[product.id]||0);
+  const qty=Math.max(0,Math.min(remaining,Math.max(1,Math.floor(Number(input.value)||1)+delta)));
+  if(normalize||delta)input.value=qty||1;
+  app.querySelector('[data-pick-total]').textContent=priceShort(qty*product.price);
+  app.querySelector('[data-pick-step="-1"]').disabled=qty<=1;
+  app.querySelector('[data-pick-step="1"]').disabled=qty>=remaining;
+  return qty;
+}
+app.addEventListener('click',event=>{
+  const t=event.target.closest('button');if(!t)return;
+  if(t.dataset.pickProduct){openShopDialog('product',t.dataset.pickProduct,t.hasAttribute('data-featured-photo'));return;}
+  if(t.hasAttribute('data-open-cart')){openShopDialog('cart');return;}
+  if(t.hasAttribute('data-close-shop')){closeShopDialog();return;}
+  if(t.dataset.pickStep){updatePickQuantity(Number(t.dataset.pickStep),true);return;}
+  if(t.hasAttribute('data-pick-commit')){
+    const p=findProduct(shopDialog?.id),qty=updatePickQuantity(0,true);
+    if(!p||!qty)return;
+    cart[p.id]=(cart[p.id]||0)+qty;
+    if(p.type==='box')boxPreviews[p.groupId]=p.id;
+    closeShopDialog();
+    return;
+  }
+  if(t.hasAttribute('data-menu-category')){
+    const category=t.dataset.menuCategory;
+    menuCategory=category;render();
+    app.querySelector(`[data-menu-category="${CSS.escape(category)}"]`)?.focus({preventScroll:true});
+  }
+});
+app.addEventListener('input',event=>{if(event.target.id==='pick-qty')updatePickQuantity();});
+app.addEventListener('click',event=>{const target=event.target.closest('button');if(!target)return;if(target.dataset.addressIndex!==undefined){const item=addressMatches[Number(target.dataset.addressIndex)];if(item){++addressRequestId;draft.address=item.label;draft.addressQuery=item.label;addressMatches=[];setPin({lat:item.latitude,lng:item.longitude},{lookup:false});}return;}if(target.dataset.boxPhoto){boxPreviews[target.dataset.boxGroup]=target.dataset.boxPhoto;render();return;}if(target.dataset.nav){if(LIVE_ORDERING&&target.dataset.nav==='staff'){window.location.assign('/public-ordering-staff.html');return;}nav(target.dataset.nav);return;}if(target.dataset.action==='scroll-christmas'){document.getElementById('holiday-offers')?.scrollIntoView({behavior:'smooth'});return;}if(target.dataset.action==='scroll-menu'){document.getElementById('menu')?.scrollIntoView({behavior:'smooth'});return;}if(target.dataset.catalog){catalogMode=target.dataset.catalog;menuCategory='';render();app.querySelector(`[data-catalog="${catalogMode}"]`)?.focus({preventScroll:true});return;}if(target.dataset.packaging){draft.packaging=target.dataset.packaging;render();return;}if(target.dataset.action==='add'||target.dataset.action==='dec'){const id=target.dataset.id;const product=findProduct(id);if(!product)return;if(product.type==='box')boxPreviews[product.groupId]=id;const context=target.closest('.shop-dialog')?'.shop-dialog':target.closest('.featured-offers')?'.featured-offers':'#menu';const action=target.dataset.action;cart[id]=Math.min(999,Math.max(0,(cart[id]||0)+(action==='add'?1:-1)));render();(app.querySelector(`${context} [data-id="${CSS.escape(id)}"][data-action="${action}"]`)||app.querySelector(`${context} [data-id="${CSS.escape(id)}"][data-action="add"]`))?.focus({preventScroll:true});return;}if(target.dataset.type){draft.type=target.dataset.type;if(draft.type==='delivery'&&!BRANCH_NAMES.includes(draft.branch))draft.branch='Dagupan City';draft.quote=null;render();return;}if(target.dataset.select){selectedId=target.dataset.select;render();return;}if(target.dataset.staff){staffView=target.dataset.staff;render();return;}if(target.dataset.openStaff){selectedId=target.dataset.openStaff;staffView='selected';render();return;}if(target.dataset.action==='locate'){if(!navigator.geolocation){notify('Location is unavailable in this browser');return;}navigator.geolocation.getCurrentPosition(pos=>{setPin({lat:pos.coords.latitude,lng:pos.coords.longitude});notify('Pin placed at your current location');},()=>notify('Location permission was not granted'),{enableHighAccuracy:true,timeout:10000});}});
 app.addEventListener('click',event=>{if(event.target.closest('[data-action="manual-address"]')){draft.manualAddress=!draft.manualAddress;draft.address='';render();}});
 app.addEventListener('click',event=>{
   const invoiceButton=event.target.closest('[data-print-invoice]');
@@ -373,7 +448,7 @@ app.addEventListener('click',event=>{
     printWindow.document.open();printWindow.document.write(html);printWindow.document.close();
   }catch(failure){notify(failure.message);}
 });
-app.addEventListener('input',event=>{const el=event.target;if(el.dataset.qty){const qty=Math.min(999,Math.max(0,Math.floor(Number(el.value)||0)));cart[el.dataset.qty]=qty;updateLiveTotals();return;}if(el.id==='menu-search'){searchTerm=el.value;const start=el.selectionStart;render();const replacement=document.getElementById('menu-search');replacement?.focus();replacement?.setSelectionRange(start,start);return;}if(el.dataset.field&&el.dataset.field!=='lat'&&el.dataset.field!=='lng'){draft[el.dataset.field]=el.value;if(el.dataset.field==='addressQuery')searchAddresses(el.value);}});
+app.addEventListener('input',event=>{const el=event.target;if(el.dataset.qty){const qty=Math.min(999,Math.max(0,Math.floor(Number(el.value)||0)));cart[el.dataset.qty]=qty;updateLiveTotals();return;}if(el.id==='menu-search'){searchTerm=el.value;const start=el.selectionStart,end=el.selectionEnd;render();const replacement=document.getElementById('menu-search');replacement?.focus({preventScroll:true});replacement?.setSelectionRange(start,end);return;}if(el.dataset.field&&el.dataset.field!=='lat'&&el.dataset.field!=='lng'){draft[el.dataset.field]=el.value;if(el.dataset.field==='addressQuery')searchAddresses(el.value);}});
 app.addEventListener('input',event=>{if(event.target.id==='address-search'&&draft.address&&event.target.value!==draft.address){draft.address='';const selected=document.getElementById('address');if(selected)selected.value='';}});
 app.addEventListener('change',event=>{const el=event.target;if(el.dataset.qty){const qty=Math.min(999,Math.max(0,Math.floor(Number(el.value)||0)));cart[el.dataset.qty]=qty;render();return;}if(el.dataset.status){const order=db.orders.find(o=>o.id===el.dataset.status);if(order){order.status=el.value;save();render();notify('Preview status updated');}return;}if(!el.dataset.field)return;draft[el.dataset.field]=el.value;if(el.dataset.field==='date'||el.dataset.field==='town'||el.dataset.field==='branch'){if(el.dataset.field==='town'){++addressRequestId;draft.pin=null;draft.quote=null;draft.address='';draft.addressQuery='';addressMatches=[];}if(el.dataset.field==='branch'&&draft.pin){draft.quote=null;calculateQuote();}else render();}if(el.dataset.field==='lat'||el.dataset.field==='lng'){const lat=Number(document.querySelector('[name="lat"]')?.value),lng=Number(document.querySelector('[name="lng"]')?.value);if(Number.isFinite(lat)&&Number.isFinite(lng)&&lat!==0&&lng!==0)setPin({lat,lng});}});
 app.addEventListener('submit',event=>{event.preventDefault();const form=event.target;if(form.id==='order-form'){createOrder(new FormData(form));return;}if(form.dataset.chat){if(LIVE_ORDERING){void sendLiveChat(form);return;}const order=db.orders.find(o=>o.id===form.dataset.chat);const message=String(new FormData(form).get('message')||'').trim();if(order&&message){order.messages.push({from:form.dataset.from,text:message,at:new Date().toISOString()});save();render();document.querySelector('.chat-messages')?.scrollTo(0,99999);}return;}if(form.id==='settings-form'){const data=new FormData(form);const next={minimumFee:Number(data.get('minimumFee')),perKm:Number(data.get('perKm')),includedKm:Number(data.get('includedKm'))};if(Object.values(next).some(v=>!Number.isFinite(v)||v<0)){notify('Enter valid nonnegative fee values');return;}Object.assign(db.settings,next);for(const name of BRANCH_NAMES){const lat=Number(data.get(`lat:${name}`)),lng=Number(data.get(`lng:${name}`));if(Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180)db.settings.branches[name]={lat,lng,enabled:true};}if(draft.type==='delivery'&&draft.pin){draft.quote=null;draft.branch=suggestedBranch(draft.pin);if(draft.branch)calculateQuote(false);}save();notify('Preview settings saved');render();}});
@@ -391,3 +466,8 @@ if(christmasLookActive()) window.setTimeout(()=>{
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content','#a71919');
   if(page==='shop') render();
 }, CHRISTMAS_LOOK_END-Date.now()+50);
+
+// Refresh the displayed offer when midnight passes, without touching an open checkout.
+if(christmasPartyActive()) window.setTimeout(()=>{
+  if(page==='shop') render();
+}, CHRISTMAS_PARTY_END-Date.now()+50);
