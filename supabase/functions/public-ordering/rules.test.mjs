@@ -4,9 +4,16 @@ import catalog from './catalog.json' with {type:'json'};
 import {DELIVERY_COVERAGE, PICKUP_HOURS, earliestOrderDate, isOrderDateAllowed, isSundayFulfillmentDate, isSundayPreorderTooLate, validatePickupSchedule, pricedItems, validPhone, validRequestId, validAccessToken} from './rules.mjs';
 import {PRODUCTS} from '../../../customer-ordering-preview/catalog.mjs';
 
-test('server catalog matches every preview SKU and price', () => {
-  assert.deepEqual(catalog, PRODUCTS.map(({id,name,price,regularPrice,unitLabel,piecesPerUnit,type}) =>
-    ({id,name,price:regularPrice??price,unitLabel,piecesPerUnit,type})));
+test('server catalog matches every storefront SKU and price and retains the ten legacy Circlet IDs', () => {
+  const active = new Set(PRODUCTS.map(p=>p.id));
+  const legacy = ['circlet-snow','circlet-midnight','circlet-berry','circlet-matcha','circlet-zigzag',
+    'circlet-choco-drizzle','circlet-almonds','circlet-nut','circlet-cookies','circlet-double'];
+  assert.deepEqual(catalog.filter(p=>!active.has(p.id)).map(p=>p.id),legacy);
+  assert.ok(catalog.filter(p=>legacy.includes(p.id)).every(p=>p.price===13));
+  const sort = (a,b) => a.id.localeCompare(b.id);
+  assert.deepEqual(catalog.filter(p=>active.has(p.id)).sort(sort),
+    PRODUCTS.map(({id,name,price,regularPrice,unitLabel,piecesPerUnit,type}) =>
+      ({id,name,price:regularPrice??price,unitLabel,piecesPerUnit,type})).sort(sort));
 });
 
 test('the server recalculates quantities and rejects altered prices', () => {

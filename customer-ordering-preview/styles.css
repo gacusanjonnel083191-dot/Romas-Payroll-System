@@ -230,3 +230,6 @@ html:has(.shop-dialog[open]) {overflow:hidden}
 .compact-shop .product-bottom {justify-content:space-between}
 [data-compact-shop] .nav button {color:#fff}
 .product-dialog .clean-product-art {width:auto}
+.menu-group {margin:12px 0 17px}
+.menu-group > h3 {display:flex;justify-content:space-between;align-items:center;line-height:1.25;color:var(--shop-ink);font-size:17px;margin:0 0 6px;padding-bottom:4px;border-bottom:1px solid var(--shop-border)}
+.menu-group > h3 > small {font-size:12px;color:var(--shop-accent)}

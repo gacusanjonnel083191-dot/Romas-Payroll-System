@@ -510,5 +510,93 @@
     "unitLabel": "box of 62",
     "piecesPerUnit": 62,
     "type": "box"
+  },
+  {
+    "id": "circlet-v2-berry-crown",
+    "name": "Berry Crown Circlet",
+    "price": 13,
+    "unitLabel": "piece",
+    "piecesPerUnit": 1,
+    "type": "piece"
+  },
+  {
+    "id": "circlet-v2-choco-almonds",
+    "name": "Choco Almonds Circlet",
+    "price": 13,
+    "unitLabel": "piece",
+    "piecesPerUnit": 1,
+    "type": "piece"
+  },
+  {
+    "id": "circlet-v2-choco-drizzle",
+    "name": "Choco Drizzle Circlet",
+    "price": 13,
+    "unitLabel": "piece",
+    "piecesPerUnit": 1,
+    "type": "piece"
+  },
+  {
+    "id": "circlet-v2-choco-mallow",
+    "name": "Choco Mallow Circlet",
+    "price": 13,
+    "unitLabel": "piece",
+    "piecesPerUnit": 1,
+    "type": "piece"
+  },
+  {
+    "id": "circlet-v2-choco-sprinkles",
+    "name": "Choco Sprinkles Circlet",
+    "price": 13,
+    "unitLabel": "piece",
+    "piecesPerUnit": 1,
+    "type": "piece"
+  },
+  {
+    "id": "circlet-v2-cookie-crumble",
+    "name": "Cookie Crumble Circlet",
+    "price": 13,
+    "unitLabel": "piece",
+    "piecesPerUnit": 1,
+    "type": "piece"
+  },
+  {
+    "id": "circlet-v2-double-choco",
+    "name": "Double Choco Circlet",
+    "price": 13,
+    "unitLabel": "piece",
+    "piecesPerUnit": 1,
+    "type": "piece"
+  },
+  {
+    "id": "circlet-v2-green-tealiscious",
+    "name": "Green Tealiscious Circlet",
+    "price": 13,
+    "unitLabel": "piece",
+    "piecesPerUnit": 1,
+    "type": "piece"
+  },
+  {
+    "id": "circlet-v2-nuts-and-kisses",
+    "name": "Nuts and Kisses Circlet",
+    "price": 13,
+    "unitLabel": "piece",
+    "piecesPerUnit": 1,
+    "type": "piece"
+  },
+  {
+    "id": "circlet-v2-nutty-choco",
+    "name": "Nutty Choco Circlet",
+    "price": 13,
+    "unitLabel": "piece",
+    "piecesPerUnit": 1,
+    "type": "piece"
+  },
+  {
+    "id": "circlet-v2-snow-sprinkles",
+    "name": "Snow Sprinkles Circlet",
+    "price": 13,
+    "unitLabel": "piece",
+    "piecesPerUnit": 1,
+    "type": "piece"
   }
 ]

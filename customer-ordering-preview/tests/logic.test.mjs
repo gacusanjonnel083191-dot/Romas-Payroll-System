@@ -86,7 +86,7 @@ test('cart subtotal uses quantities once', () => {
 
 test('uploaded menu prices calculate mixed piece and box quantities', () => {
   assert.equal(findProduct('double-choco').price, 25);
-  assert.equal(findProduct('circlet-snow').price, 13);
+  assert.equal(findProduct('circlet-v2-snow-sprinkles').price, 13);
   assert.equal(findProduct('giant-donut').price, 219);
   assert.equal(findProduct('assorted-rings-6').price, 150);
   assert.equal(findProduct('assorted-circlets-20').regularPrice, 260);

@@ -18,7 +18,7 @@ const APPROVED_DELIVERY_RATE = Object.freeze({minimumFee:80, perKm:10, includedK
 const firstAvailableDate = () => firstFulfillmentDate();
 const INITIAL = {
   settings:{...APPROVED_DELIVERY_RATE, deliveryRateVersion:DELIVERY_RATE_VERSION, branches:Object.fromEntries(BRANCH_NAMES.map(name => [name,{lat:DEMO_CENTERS[name][0],lng:DEMO_CENTERS[name][1],enabled:true}]))},
-  orders:[{id:'DEMO-1001',sample:true,name:'Sample Customer',phone:'09•• ••• ••••',items:[{id:'double-choco',name:'Double Choco',quantity:6,unitPrice:25,unitLabel:'piece'},{id:'circlet-snow',name:'Snow Sprinkle Delight Circlet',quantity:4,unitPrice:13,unitLabel:'piece'}],type:'pickup',packaging:'box',date:firstAvailableDate(),time:'10:00',branch:'Dagupan City',town:'Dagupan City',subtotal:202,deliveryFee:0,total:202,status:'accepted',address:'',landmark:'',pin:null,distanceKm:null,quoteBasis:'',createdAt:new Date().toISOString(),messages:[{from:'staff',text:'Your sample order is confirmed for the scheduled pickup at 10:00 AM.',at:new Date().toISOString()}]}]
+  orders:[{id:'DEMO-1001',sample:true,name:'Sample Customer',phone:'09•• ••• ••••',items:[{id:'double-choco',name:'Double Choco',quantity:6,unitPrice:25,unitLabel:'piece'},{id:'circlet-v2-snow-sprinkles',name:'Snow Sprinkles Circlet',quantity:4,unitPrice:13,unitLabel:'piece'}],type:'pickup',packaging:'box',date:firstAvailableDate(),time:'10:00',branch:'Dagupan City',town:'Dagupan City',subtotal:202,deliveryFee:0,total:202,status:'accepted',address:'',landmark:'',pin:null,distanceKm:null,quoteBasis:'',createdAt:new Date().toISOString(),messages:[{from:'staff',text:'Your sample order is confirmed for the scheduled pickup at 10:00 AM.',at:new Date().toISOString()}]}]
 };
 function load() {
   try {
@@ -56,7 +56,12 @@ let searchTerm = '';
 let menuCategory = '';
 let shopDialog = null;
 let dialogOpener = null;
-const MENU_CATEGORIES = ['Bites & pops','Glaze Circlets','Rings','Filled','Premium','Giant'];
+const MENU_CATEGORIES = [
+  {label:'Bites',categories:['Bites & pops']},
+  {label:'Circlets',categories:['Glaze Circlets']},
+  {label:'Rings',categories:['Rings']},
+  {label:'Premiums',categories:['Filled','Premium','Giant']},
+];
 const boxPreviews = {};
 let selectedId = db.orders[0]?.id || null;
 let cart = {};
@@ -86,7 +91,7 @@ function itemRows(items){ return items.map(item=>`<div class="summary-line"><spa
 
 function renderHeader(){return `<header class="topbar"><div class="top-inner"><div class="brand"><img src="./assets/logo.png" alt="Roma's Donuts logo"><span>Roma's Donuts</span></div><nav class="nav" aria-label="Ordering navigation"><button data-nav="shop" class="${['shop','checkout','events'].includes(page)?'active':''}">Order Now</button><button data-nav="orders" class="${page==='orders'?'active':''}">My orders</button>${LIVE_ORDERING?'<a href="/customer-ordering-preview/Romas-Ordering.apk" download="Romas-Ordering.apk" class="install-app-button">Download Android app</a>':`<button data-nav="staff" class="staff ${page==='staff'?'active':''}">Staff dashboard</button>`}</nav></div></header><div class="demo-ribbon">${LIVE_ORDERING?(liveDeliveryAvailable?'PICKUP & DELIVERY REQUESTS · Staff confirms every order':'PICKUP ORDERING · Orders are saved by Roma’s Donuts'):'INTERACTIVE PREVIEW · Menu prices from your uploaded sheets · Orders stay in this browser'}</div>`;}
 function productArt(p, picker=true, featured=false){
-  const photo=`<img class="clean-product-photo" src="${esc(p.cleanImage)}" alt="${picker?'':esc(p.name)}" loading="lazy" width="512" height="512">`;
+  const photo=`<img class="clean-product-photo" src="${esc(p.cleanImage+(p.photoView?'#'+p.photoView:''))}" alt="${picker?'':esc(p.name)}" loading="lazy" width="512" height="512">`;
   return picker?`<button type="button" class="product-art clean-product-art photo-picker" data-pick-product="${esc(p.id)}" ${featured?'data-featured-photo':''} aria-label="Choose quantity for ${esc(p.name)}">${photo}</button>`:`<div class="product-art clean-product-art">${photo}</div>`;
 }
 function quickQuantity(p){
@@ -99,7 +104,7 @@ function productCard(p){
     const hasSizePhotos=new Set(p.variants.map(variant=>variant.cleanImage)).size>1;
     return `<article class="product-card box-group-card">${productArt(selected)}<div class="product-content"><h3>${esc(p.name)}</h3><div class="box-options">${p.variants.map(variant=>`<section class="box-option" aria-label="${esc(variant.name)}"><div class="box-option-heading">${hasSizePhotos?`<button type="button" class="box-size-preview" data-box-photo="${variant.id}" data-box-group="${p.id}" aria-pressed="${selected.id===variant.id}" aria-label="View ${esc(variant.name)} box photo">${esc(variant.optionLabel)}</button>`:`<span>${esc(variant.optionLabel)}</span>`}<strong>${money(variant.price)}</strong></div>${quickQuantity(variant)}</section>`).join('')}</div></div></article>`;
   }
-  return `<article class="product-card">${productArt(p)}<div class="product-content"><h3>${esc(p.name)}</h3><div class="product-bottom"><span class="price">${priceShort(p.price)}</span>${quickQuantity(p)}</div></div></article>`;
+  return `<article class="product-card">${productArt(p)}<div class="product-content"><h3>${esc(p.displayName||p.name)}</h3><div class="product-bottom"><span class="price">${priceShort(p.price)}</span>${quickQuantity(p)}</div></div></article>`;
 }
 const priceShort = n => `₱${Number(n).toLocaleString('en-PH',{maximumFractionDigits:2})}`;
 function hasLoosePieces(){return PRODUCTS.some(p=>p.type==='piece'&&cart[p.id]>0);}
@@ -125,16 +130,23 @@ function quantityDialog(){
 }
 function renderShop(){
   const cards=catalogCards(catalogMode,searchTerm);
-  const visible=catalogMode==='piece'?cards.filter(p=>!menuCategory||p.category===menuCategory).sort((a,b)=>a.price-b.price||a.name.localeCompare(b.name)):cards;
+  const groups=MENU_CATEGORIES.filter(g=>!menuCategory||g.label===menuCategory).map(g=>({
+    label:g.label,
+    items:cards.filter(p=>g.categories.includes(p.category)).sort((a,b)=>a.price-b.price||a.name.localeCompare(b.name)),
+  })).filter(g=>g.items.length);
+  const empty='<div class="empty">No matching items. Try another flavor or category.</div>';
+  const menu=catalogMode==='box'
+    ? `<div class="product-grid compact-boxes">${cards.length?cards.map(productCard).join(''):empty}</div>`
+    : groups.map(g=>`<section class="menu-group" aria-label="${g.label}"><h3>${g.label}${g.label==='Circlets'?'<small>₱13 each</small>':''}</h3><div class="product-grid compact-pieces">${g.items.map(productCard).join('')}</div></section>`).join('')||empty;
   const festive=christmasLookActive();
   return `<main class="shell compact-shop">
     <section class="compact-welcome"><div><h1>${festive?'May handaan? May Roma’s.':'Choose your donuts'}</h1><p>Tap a photo to choose a quantity, or use + to add one.</p></div>${festive?'<span aria-hidden="true">✦</span>':''}</section>
     ${featuredOffers()}
-    <section id="menu" aria-labelledby="menu-title"><div class="shop-section-title"><h2 id="menu-title">Donut menu</h2>${catalogMode==='piece'?'<span>Lowest price first</span>':''}</div>
+    <section id="menu" aria-labelledby="menu-title"><div class="shop-section-title"><h2 id="menu-title">Donut menu</h2></div>
      <div class="menu-controls"><input id="menu-search" type="text" inputmode="search" autocomplete="off" placeholder="Search flavors or boxes…" value="${esc(searchTerm)}" aria-label="Search menu">
      <nav class="catalog-tabs compact-tabs" aria-label="Order type"><button type="button" class="${catalogMode==='piece'?'active':''}" data-catalog="piece" aria-pressed="${catalogMode==='piece'}">Per piece</button><button type="button" class="${catalogMode==='box'?'active':''}" data-catalog="box" aria-pressed="${catalogMode==='box'}">Party Boxes</button>${eventConfig?.enabled?'<button type="button" data-nav="events">Event Packages</button>':''}</nav></div>
-     ${catalogMode==='piece'?`<div class="category-tabs" role="group" aria-label="Filter donut varieties">${['',...MENU_CATEGORIES].map(c=>`<button type="button" data-menu-category="${esc(c)}" aria-pressed="${menuCategory===c}">${esc(c||'All')}</button>`).join('')}</div>`:''}
-     <div class="product-grid ${catalogMode==='box'?'compact-boxes':'compact-pieces'}">${visible.length?visible.map(productCard).join(''):'<div class="empty">No matching items. Try another flavor or category.</div>'}</div></section>
+     ${catalogMode==='piece'?`<div class="category-tabs" role="group" aria-label="Filter donut varieties">${['',...MENU_CATEGORIES.map(g=>g.label)].map(c=>`<button type="button" data-menu-category="${esc(c)}" aria-pressed="${menuCategory===c}">${esc(c||'All')}</button>`).join('')}</div>`:''}
+     ${menu}</section>
     <details class="shop-sunday"><summary>Ordering for Sunday?</summary>${sundayContactNotice()}</details>
     ${cartCount()?`<div class="cart-dock"><button type="button" data-open-cart><span><small>${cartCount()} ${cartCount()===1?'item':'items'} · Subtotal</small><strong data-subtotal>${money(subtotal())}</strong></span><strong>View Cart ›</strong></button></div>`:''}
     ${quantityDialog()}
