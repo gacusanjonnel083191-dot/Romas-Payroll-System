@@ -1,3 +1,5 @@
+import { normalizeBankAccountForExport, writeRCBCGenerator } from './rcbcGenerator.js'
+import CashlessPayments from './CashlessPayments.jsx'
 import { validateOvertimeReasonFields, formatOvertimeReasonForStorage } from './overtimeReasonPolicy.js'
 import { calculateSpecialHolidayPay, isSpecialHolidayRestDay, specialHolidayOvertimeMultiplier } from './specialHolidayPayrollPolicy.js'
 import { comparePayrollSnapshots } from './payrollComparison.js'
@@ -7463,7 +7465,7 @@ export default function App() {
  const [manualSILClaimAmount, setManualSILClaimAmount] = useState('')
  const [manualSILClaimPeriodStart, setManualSILClaimPeriodStart] = useState('')
  const [manualSILClaimPeriodEnd, setManualSILClaimPeriodEnd] = useState('')
- const [manualSILPaymentMethod, setManualSILPaymentMethod] = useState('cash')
+ const manualSILPaymentMethod = 'online'
  const [manualSILPaymentReference, setManualSILPaymentReference] = useState('')
  const [manualSILPaymentNotes, setManualSILPaymentNotes] = useState('')
  const [manualSILSelectedCashoutId, setManualSILSelectedCashoutId] = useState('')
@@ -26812,14 +26814,8 @@ This fills the missing legacy From/To audit data and normalizes the saved reques
  if (newStatus==='disapproved') {
  const reason = caDisapproveReason[id]
  if (!reason?.trim()) { showToast('Please enter a reason for disapproval.','red'); return }
- const disapprovePayload = { status:'disapproved', admin_reason:reason, disapproved_at:new Date().toISOString(), processed_at:new Date().toISOString(), processed_by:currentAdminLabel }
- let { error } = await supabase.from('cash_advance_requests').update(disapprovePayload).eq('id', id)
- if (error && isMissingCashAdvanceDetailColumnError(error)) {
-  ;({ error } = await supabase.from('cash_advance_requests').update({ status:'disapproved', admin_reason:reason }).eq('id', id))
- }
- if (error) { showToast('Failed: '+error.message,'red'); return }
- await logAudit('CA DISAPPROVED',currentAdminLabel,req.employee_name,`Reason: ${reason}`)
- await createNotification(req.employee_id, req.employee_name, 'cash_advance', ' Cash Advance Disapproved', `Your cash advance request of ${php(req.amount)} was disapproved. Reason: ${reason}`)
+ const {error} = await supabase.rpc('decline_cashless_advance', {p_request:id,p_reason:reason})
+ if (error) { showToast(error.message,'red'); return }
  setCashAdvanceRequests(prev=>prev.filter(r=>r.id!==id))
  showToast(' Cash advance disapproved.','red'); return
  }
@@ -26828,79 +26824,13 @@ This fills the missing legacy From/To audit data and normalizes the saved reques
  if (!totalAmount) { showToast('Invalid cash advance amount.', 'red'); return }
 
  const installments = Math.max(1, Number(installmentCounts[id] || 1))
- const perPayroll = Math.ceil((totalAmount / installments) * 100) / 100
- const caPayload = {
- employee_id:req.employee_id,
- employee_code:req.employee_code,
- employee_name:req.employee_name,
- advance_date:today,
- amount:totalAmount,
- amount_paid:0,
- balance:totalAmount,
- per_payroll_deduction:perPayroll,
- installments_total:installments,
- installments_remaining:installments,
- source_request_id:id,
- approved_by:currentAdminLabel,
- approved_at:new Date().toISOString(),
- notes:`AUTO-RECORDED FROM CA REQUEST ${id} | FILED ${formatDateTimeForAdmin(getCAFiledDate(req))} | APPROVED BY ${currentAdminLabel} | ${req.reason || ''}`,
- status:'Unpaid'
- }
-
- // Important: create the actual cash advance record first.
- // This prevents a request from becoming approved without a collectible CA ledger record.
- let { data:createdCA, error:insertError } = await supabase.from('cash_advances').insert(caPayload).select().single()
- if (insertError && isMissingCashAdvanceDetailColumnError(insertError)) {
-  const fallbackPayload = {...caPayload}
-  delete fallbackPayload.source_request_id
-  delete fallbackPayload.approved_by
-  delete fallbackPayload.approved_at
-  ;({ data:createdCA, error:insertError } = await supabase.from('cash_advances').insert(fallbackPayload).select().single())
- }
- if (insertError) { showToast('Failed to record cash advance: '+insertError.message,'red'); return }
-
- // Hard safety: a newly approved cash advance must start ACTIVE/UNPAID.
- // It must never be marked Paid until payroll is released or owner manually settles it.
- const { error:normalizeInsertError } = await supabase.from('cash_advances').update({
- amount_paid:0,
- balance:totalAmount,
- per_payroll_deduction:perPayroll,
- installments_total:installments,
- installments_remaining:installments,
- status:'Unpaid'
- }).eq('id', createdCA.id)
- if (normalizeInsertError) {
- await supabase.from('cash_advances').delete().eq('id', createdCA.id)
- showToast('Failed to keep cash advance active: '+normalizeInsertError.message,'red')
- return
- }
-
- const requestApprovePayload = {
-  status:'approved',
-  approved_at:new Date().toISOString(),
-  approved_by:currentAdminLabel,
-  processed_at:new Date().toISOString(),
-  processed_by:currentAdminLabel,
-  ca_ledger_id:createdCA?.id || null,
-  request_installments_total:installments,
-  request_per_payroll_deduction:perPayroll
- }
- let { error:updateError } = await supabase.from('cash_advance_requests').update(requestApprovePayload).eq('id', id)
- if (updateError && isMissingCashAdvanceDetailColumnError(updateError)) {
-  ;({ error:updateError } = await supabase.from('cash_advance_requests').update({ status:'approved' }).eq('id', id))
- }
- if (updateError) {
- // Roll back the ledger record where possible so request and CA ledger do not mismatch.
- if (createdCA?.id) await supabase.from('cash_advances').delete().eq('id', createdCA.id)
- showToast('Failed to approve CA request: '+updateError.message,'red')
- return
- }
-
- await logAudit('CA APPROVED AND AUTO-RECORDED',currentAdminLabel,req.employee_name,`${php(totalAmount)} in ${installments} installment(s) | ${php(perPayroll)} per payroll | CA ID: ${createdCA?.id || ''}`)
- await createNotification(req.employee_id, req.employee_name, 'cash_advance', ' Cash Advance Approved', `Your cash advance of ${php(totalAmount)} has been approved and recorded. ${php(perPayroll)} will be automatically deducted per payroll for ${installments} payroll(s).`)
+ const {error} = await supabase.rpc('approve_cashless_advance', {
+  p_request:id, p_installments:installments, p_expected:totalAmount
+ })
+ if (error) { showToast(error.message,'red'); return }
  setCashAdvanceRequests(prev=>prev.filter(r=>r.id!==id))
  loadResolvedCARequests()
- showToast(` CA approved, recorded, and scheduled for payroll deduction: ${php(perPayroll)} ${installments} payroll(s).`)
+ showToast('Approved for Bank Disbursement. Repayments begin after verified bank credit.')
  } catch(error) {
  console.error('Cash advance review UI recovery:', error)
  showToast('The cash advance was checked, but the screen could not finish updating. Refresh the requests to confirm its saved status.', 'red')
@@ -27992,7 +27922,7 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
  if (!paymentDate || !coveredFrom || !coveredTo || coveredFrom>coveredTo || paymentDate>today) {
   showToast('Choose valid SIL coverage and a payment date that is not in the future.', 'red'); return
  }
- if (reference.length<3) { showToast('Enter the receipt number or signed acknowledgement reference.', 'red'); return }
+ if (reference.length<3) { showToast('Enter the verified bank transaction reference.', 'red'); return }
  if (!linked && !cycle) { showToast('This employee is not yet eligible for current-cycle SIL. Review entitlement first.', 'red'); return }
  if (!linked && (coveredFrom!==cycle.start || coveredTo!==cycle.end)) {
   showToast('Manual payment without a generated conversion must use the current SIL cycle. Select an existing conversion for a prior cycle.', 'red'); return
@@ -28866,9 +28796,6 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
   return raw
  }
 
- function normalizeBankAccountForExport(value = '') {
-  return String(value || '').trim().replace(/[\s-]+/g, '')
- }
 
  function getRCBCExportRowError(row = {}) {
   const accountNumber = normalizeBankAccountForExport(row.bankAccount)
@@ -28971,14 +28898,13 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
   try {
    const { data, error } = await supabase
     .from('employee_access')
-    .select('id,employee_code,full_name,position,department,contact_number,bank_name,bank_account_name,bank_account_number')
-    .eq('is_active', true)
+    .select('id,employee_code,full_name,position,department,is_active,bank_name,bank_account_name,bank_account_number')
     .order('full_name', { ascending:true })
    if (error) throw error
    const rows = data || []
    setEmployeeBankRows(rows)
    setEmployeeBankDrafts(Object.fromEntries(rows.map(row => [String(row.id), buildEmployeeBankDraft(row)])))
-   if (!options.silent) showToast(`Loaded ${rows.length} active employee bank profile(s).`)
+   if (!options.silent) showToast(`Loaded ${rows.length} employee bank profile(s).`)
    return rows
   } catch(error) {
    console.error('Employee bank-account load failed:', error)
@@ -28991,7 +28917,7 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
 
  async function saveEmployeeBankAccount(row = {}, options = {}) {
   if (!row?.id) return false
-  if (!requireOwnerOrPayrollAction('save employee payroll bank details')) return false
+  if (!requireOwnerAction('approve employee payroll bank details')) return false
 
   const validation = getEmployeeBankDraftValidation()
   if (!validation.valid) {
@@ -29017,7 +28943,7 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
    if (error) throw error
 
    const { data:savedRow, error:readError } = await supabase.from('employee_access')
-    .select('id,employee_code,full_name,position,department,contact_number,bank_name,bank_account_name,bank_account_number')
+    .select('id,employee_code,full_name,position,department,is_active,bank_name,bank_account_name,bank_account_number')
     .eq('id', data.id).single()
    if (readError) throw readError
 
@@ -29327,24 +29253,8 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
 
 
  async function ensureXLSXLibrary() {
-  if (window['XLSX']) return window['XLSX']
-  await new Promise((resolve, reject) => {
-   const existing = document.querySelector('script[data-romas-xlsx-library="true"]')
-   if (existing) {
-    existing.addEventListener('load', resolve, { once:true })
-    existing.addEventListener('error', reject, { once:true })
-    return
-   }
-   const script = document.createElement('script')
-   script.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
-   script.async = true
-   script.dataset.romasXlsxLibrary = 'true'
-   script.onload = resolve
-   script.onerror = () => reject(new Error('Excel library failed to load. Check the internet connection and try again.'))
-   document.head.appendChild(script)
-  })
-  if (!window['XLSX']) throw new Error('Excel library failed to initialize.')
-  return window['XLSX']
+  const {default: XLSX} = await import('xlsx/dist/xlsx.full.min.js')
+  return XLSX
  }
 
  async function downloadRCBCGeneratorExcel() {
@@ -29386,62 +29296,7 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
    const totalAmount = selectedRows.reduce((sum, row) => sum + safeNum(row.netPay, 0), 0)
    const periodText = `${payrollStart} to ${payrollEnd}`
 
-   // This Excel workbook is the INPUT for RCBC's Employee Payments Client
-   // Program. Do not upload this XLSX directly to RCBC Online Corporate.
-   // The RCBC program must convert it into the bank payroll/credit text file.
-   const worksheetData = [
-    ['Account Number', 'Amount', 'Name'],
-    ...selectedRows.map(row => [
-     normalizeBankAccountForExport(row.bankAccount),
-     Number(safeNum(row.netPay, 0).toFixed(2)),
-     row.bankAccountName || row.employeeName
-    ])
-   ]
-
-   const worksheet = XLSX.utils.aoa_to_sheet(worksheetData)
-
-   // Force every account number cell to a true text/string cell so leading
-   // zeroes remain intact when opened by Excel or RCBC's generator.
-   for (let rowIndex = 2; rowIndex <= selectedRows.length + 1; rowIndex += 1) {
-    const cellAddress = `A${rowIndex}`
-    const accountValue = normalizeBankAccountForExport(selectedRows[rowIndex - 2].bankAccount)
-    worksheet[cellAddress] = {
-     t:'s',
-     v:accountValue,
-     z:'@'
-    }
-   }
-
-   // Keep salary amounts numeric with two decimal places.
-   for (let rowIndex = 2; rowIndex <= selectedRows.length + 1; rowIndex += 1) {
-    const cellAddress = `B${rowIndex}`
-    if (worksheet[cellAddress]) worksheet[cellAddress].z = '#,##0.00'
-   }
-
-   worksheet['!cols'] = [
-    { wch:22 },
-    { wch:16 },
-    { wch:34 }
-   ]
-   worksheet['!autofilter'] = { ref:`A1:C${selectedRows.length + 1}` }
-   worksheet['!freeze'] = { xSplit:0, ySplit:1, topLeftCell:'A2', activePane:'bottomLeft', state:'frozen' }
-
-   const workbook = XLSX.utils.book_new()
-   workbook.Props = {
-    Title:`RCBC Generator Input ${periodText}`,
-    Subject:'Excel input for the RCBC Employee Payments Client Program',
-    Author:"Roma's Donuts",
-    Company:"Roma's Donuts",
-    CreatedDate:new Date()
-   }
-   XLSX.utils.book_append_sheet(workbook, worksheet, 'RCBC Generator Input')
-
-   const filename = `RCBC_Generator_Input_${payrollStart}_to_${payrollEnd}.xlsx`
-   XLSX.writeFile(workbook, filename, {
-    bookType:'xlsx',
-    compression:true,
-    cellStyles:true
-   })
+   writeRCBCGenerator(XLSX, selectedRows, periodText, `RCBC_Generator_Input_${payrollStart}_to_${payrollEnd}.xlsx`)
 
    await logAudit(
     'RCBC GENERATOR EXCEL EXPORTED',
@@ -40431,8 +40286,8 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  <button style={{...btnBlack, width:isMobile?'100%':'auto', padding:'11px 16px', marginTop:0, marginBottom:'12px', fontSize:'12px' }} onClick={printManualSILClaim}> PRINT MANUAL SIL CLAIM</button>
  </div>
  <div style={{ display:'grid', gridTemplateColumns:isMobile?'1fr':'1fr 2fr 2fr', gap:'10px', alignItems:'end', marginTop:'8px' }}>
- <div><label style={lblS}>Payment Method</label><select style={inputStyle} value={manualSILPaymentMethod} onChange={e=>{setManualSILPaymentMethod(e.target.value);manualSILRequestIdRef.current=''}}><option value="cash">Cash</option><option value="online">Online Transfer</option></select></div>
- <div><label style={lblS}>Receipt / Signed Acknowledgement Reference (required)</label><input style={inputStyle} value={manualSILPaymentReference} maxLength={160} onChange={e=>{setManualSILPaymentReference(e.target.value);manualSILRequestIdRef.current=''}} placeholder="e.g. SIL-2026-0001 or transfer reference" /></div>
+ <div><label style={lblS}>Payment Method</label><div>Verified online transfer</div></div>
+ <div><label style={lblS}>Verified bank transaction reference</label><input style={inputStyle} value={manualSILPaymentReference} maxLength={160} onChange={e=>{setManualSILPaymentReference(e.target.value);manualSILRequestIdRef.current=''}} placeholder="Bank transaction reference" /></div>
  <div><label style={lblS}>Payment Notes / Amount Override Reason</label><input style={inputStyle} value={manualSILPaymentNotes} maxLength={800} onChange={e=>{setManualSILPaymentNotes(e.target.value);manualSILRequestIdRef.current=''}} placeholder="Optional; required if amount differs from rate" /></div>
  </div>
  <button style={{...btnGreen, width:'auto', padding:'11px 16px', marginTop:'7px', fontSize:'12px' }} disabled={manualSILPaymentLoading || !isOwnerRole} onClick={recordManualSILPayment}>{manualSILPaymentLoading?'RECORDING SIL PAYMENT...':'RECORD MANUAL SIL PAYMENT'}</button>
@@ -41017,7 +40872,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  const periods = records?.length||0
  r.push({ employeeName:emp.full_name, employeeCode:emp.employee_code, position:emp.position||'', department:emp.department||'', hireDate:emp.hire_date||' ', totalBasic, thirteenthMonth:totalBasic/12, periods, dailyRate:Number(emp.daily_rate||0) })
  }
- setThirteenthDetails(r); setPayrollResults(r); showToast(' 13th Month computed!')
+ setThirteenthDetails(r); showToast(' 13th Month computed!')
  }}> COMPUTE 13TH MONTH</button>
 
  {thirteenthDetails.length>0 && (
@@ -41583,6 +41438,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  {activeTab==='cashRequests' && canAccess('cashRequests') && (
  <div>
  <h2 style={h2s}>Cash Advance Requests</h2>
+ {canAccess('bankDisbursement') && <button style={{...btnGray,width:'auto'}} onClick={()=>setActiveTab('bankDisbursement')}>Bank Disbursement</button>}
  {!isOwnerRole && <div style={{ background:'#eef6ff', border:'1px solid #b8d8ff', borderRadius:'10px', padding:'11px 12px', marginBottom:'14px', color:'#315b85', fontSize:'12px', fontWeight:'bold' }}>HR view-only access: you may review pending and resolved requests, but only the Owner can approve or disapprove.</div>}
  <button style={{...btnGreen, width:'auto', padding:'10px 18px', marginBottom:'15px' }} onClick={async()=>{ await loadCashAdvanceRequests(); showToast(' Cash advance requests refreshed!') }}>REFRESH</button>
  {cashAdvanceRequests.length===0 && <p style={{ color:'#888' }}>No pending requests.</p>}
@@ -41607,7 +41463,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
   ['Requested Amount', php(req.amount)],
   ['Payroll Deductions', `${deductionCount} cutoff(s)`],
   ['Deduction / Cutoff', php(perPayroll)],
-  ['Balance After Approval', php(req.amount)]
+  ['Collectible at approval', php(0)]
  ].map(([label,value])=>(
   <div key={label} style={{ background:'white', border:'1px solid #eee', borderRadius:'10px', padding:'10px' }}>
   <p style={{ margin:'0 0 4px', color:'#888', fontSize:'10px', fontWeight:'bold', textTransform:'uppercase' }}>{label}</p>
@@ -41618,10 +41474,10 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  {isOwnerRole ? <>
   <label style={lblS}>Number of Payroll Deductions:</label>
   <input type="number" min="1" max="24" value={deductionCount} onChange={e=>{ const v=parseInt(e.target.value)||1; setInstallmentCounts(p=>({...p,[req.id]:Math.max(1,v)})) }} style={{...inputStyle, marginBottom:'4px' }} />
-  <p style={{ color:'#888', fontSize:'12px', marginBottom:'10px' }}>The employee will be deducted {php(perPayroll)} per payroll cutoff for {deductionCount} payroll cutoff(s), unless owner edits the CA ledger later.</p>
+  <p style={{ color:'#888', fontSize:'12px', marginBottom:'10px' }}>After full bank credit, the planned deduction is up to {php(perPayroll)} across {deductionCount} cutoff(s).</p>
  </> : <p style={{ color:'#315b85', fontSize:'12px', marginBottom:'10px' }}>The Owner will set the payroll deduction schedule during approval.</p>}
  {isOwnerRole && <div style={{ display:'flex', gap:'8px', flexWrap:'wrap' }}>
- <button style={{...btnGreen, width:'auto', padding:'8px 14px', marginTop:0, opacity:caApprovalProcessing?0.6:1 }} disabled={caApprovalProcessing} onClick={()=>updateCashAdvanceStatus(req.id,'approved')}>{caApprovalProcessing?' Processing...':' APPROVE & CREATE CA LEDGER'}</button>
+ <button style={{...btnGreen, width:'auto', padding:'8px 14px', marginTop:0, opacity:caApprovalProcessing?0.6:1 }} disabled={caApprovalProcessing} onClick={()=>updateCashAdvanceStatus(req.id,'approved')}>{caApprovalProcessing?' Processing...':' APPROVE FOR BANK DISBURSEMENT'}</button>
  <button style={{...btnRed, width:'auto', padding:'8px 14px', marginTop:0 }} onClick={(e)=>{ e.stopPropagation(); setShowCADisapproveBox(p=>({...p,[req.id]:!p[req.id]})) }}> DISAPPROVE</button>
  </div>}
  {isOwnerRole && showCADisapproveBox[req.id] && (
@@ -41668,7 +41524,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  {approved && (
  <div style={{ marginTop:'10px', background:'white', border:'1px solid #d9f2df', borderRadius:'10px', padding:'10px' }}>
  <p style={{ margin:'0 0 8px', color:'#2d8a4e', fontWeight:'bold', fontSize:'13px' }}>Cash Advance Ledger / Payroll Deduction Plan</p>
- {ledger && adminRole === 'owner' && (
+ {ledger && ledger.notes !== 'Verified bank credit' && adminRole === 'owner' && (
   <div style={{ display:'flex', gap:'8px', flexWrap:'wrap', margin:'0 0 10px' }}>
    {safeNum(ledger.amount_paid, 0) <= 0 && safeNum(ledger.installments_total, ledger.installments_remaining || 1) === safeNum(ledger.installments_remaining, ledger.installments_total || 1) && (
     <button style={{...btnBlack, background:'#4a90d9', width:'auto', padding:'7px 12px', marginTop:0, fontSize:'11px' }} onClick={()=>editCashAdvanceDeductionPlan(ledger, req)}>EDIT DEDUCTION PLAN</button>
@@ -41706,7 +41562,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
   </div>
  )}
  {ledger?.notes && <p style={{...cps, marginTop:'8px' }}>Ledger Notes: {ledger.notes}</p>}
- {!ledger && isOwnerRole && <p style={{...cps, marginTop:'8px', color:'#ca1b1b' }}>No linked CA ledger found. This may be an old approved request before the ledger-link update.</p>}
+ {!ledger && isOwnerRole && <p style={{...cps, marginTop:'8px', color:'#ca1b1b' }}>No linked collectible balance. Check Bank Disbursement for a pending transfer or reconcile the historical approval.</p>}
  {!ledger && !isOwnerRole && <p style={{...cps, marginTop:'8px', color:'#315b85' }}>Payroll ledger and deduction details are restricted to Owner and Payroll.</p>}
  </div>
  )}
@@ -41723,6 +41579,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  <h2 style={h2s}>Bank Disbursement</h2>
  <p style={{ color:'#888', fontSize:'13px', marginBottom:'16px' }}>Save employee payroll accounts once, then generate bank CSV files containing the employee account name, account number, and current payroll net pay automatically.</p>
 
+ <CashlessPayments client={supabase} loadExcel={ensureXLSXLibrary} formatMoney={php} canProcess={isOwnerRole} />
  <div style={{ background:'#fff8dc', border:'1px solid #f5c518', borderRadius:'10px', padding:'14px', marginBottom:'16px', fontSize:'13px' }}>
   <strong style={{ color:'#ca1b1b' }}>Professional workflow:</strong>
   <ol style={{ margin:'8px 0 0 16px', color:'#555', lineHeight:'1.8' }}>
@@ -41757,7 +41614,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
    return (
     <div className="romas-kpi-grid" style={{ display:'grid', gridTemplateColumns:isMobile?'1fr 1fr':'repeat(4,1fr)', gap:'8px', marginBottom:showEmployeeBankMaster?'12px':0 }}>
      {[
-      ['Active Employees', employeeBankRows.length, '#1a1a2e'],
+      ['Employee profiles', employeeBankRows.length, '#1a1a2e'],
       ['Complete Accounts', completeCount, '#2d8a4e'],
       ['Missing Details', missingCount, missingCount>0?'#ca1b1b':'#2d8a4e'],
       ['Unsaved Changes', changedCount, changedCount>0?'#b45309':'#555']
@@ -41800,12 +41657,12 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
          const changed = isEmployeeBankDraftChanged(row)
          return (
           <tr key={row.id} style={{ borderBottom:'1px solid #eee', background:changed?'#fff8dc':'white' }}>
-           <td style={{ padding:'9px', minWidth:'190px' }}><strong>{row.full_name}</strong><br/><span style={{ color:'#888', fontSize:'10px' }}>{row.employee_code} | {row.position || row.department || '-'}</span></td>
-           <td style={{ padding:'7px', minWidth:'150px' }}><input list="payroll-bank-options" value={draft.bankName || ''} onChange={e=>updateEmployeeBankDraft(row.id,'bankName',e.target.value)} placeholder="RCBC" style={{...inputStyle, margin:0, padding:'8px' }} /></td>
-           <td style={{ padding:'7px', minWidth:'220px' }}><input value={draft.accountName || ''} onChange={e=>updateEmployeeBankDraft(row.id,'accountName',e.target.value)} placeholder={row.full_name} style={{...inputStyle, margin:0, padding:'8px' }} /></td>
-           <td style={{ padding:'7px', minWidth:'190px' }}><input type="text" inputMode="numeric" autoComplete="off" value={draft.accountNumber || ''} onChange={e=>updateEmployeeBankDraft(row.id,'accountNumber',e.target.value)} placeholder="Account number" style={{...inputStyle, margin:0, padding:'8px', fontFamily:'monospace' }} /></td>
+           <td style={{ padding:'9px', minWidth:'190px' }}><strong>{row.full_name}</strong>{row.is_active===false && ' · Separated'}<br/><span style={{ color:'#888', fontSize:'10px' }}>{row.employee_code} | {row.position || row.department || '-'}</span></td>
+           <td style={{ padding:'7px', minWidth:'150px' }}><input disabled={!isOwnerRole} list="payroll-bank-options" value={draft.bankName || ''} onChange={e=>updateEmployeeBankDraft(row.id,'bankName',e.target.value)} placeholder="RCBC" style={{...inputStyle, margin:0, padding:'8px' }} /></td>
+           <td style={{ padding:'7px', minWidth:'220px' }}><input disabled={!isOwnerRole} value={draft.accountName || ''} onChange={e=>updateEmployeeBankDraft(row.id,'accountName',e.target.value)} placeholder={row.full_name} style={{...inputStyle, margin:0, padding:'8px' }} /></td>
+           <td style={{ padding:'7px', minWidth:'190px' }}><input disabled={!isOwnerRole} type="password" inputMode="numeric" autoComplete="off" value={draft.accountNumber || ''} onChange={e=>updateEmployeeBankDraft(row.id,'accountNumber',e.target.value)} placeholder="Account number" style={{...inputStyle, margin:0, padding:'8px', fontFamily:'monospace' }} /></td>
            <td style={{ padding:'9px' }}><Badge label={complete?'READY':'INCOMPLETE'} color={complete?'green':'orange'} />{changed && <div style={{ color:'#b45309', fontSize:'10px', fontWeight:'bold', marginTop:'4px' }}>UNSAVED</div>}</td>
-           <td style={{ padding:'7px' }}><button style={{...btnBlack, width:'auto', padding:'8px 12px', marginTop:0, opacity:employeeBankSavingIds[row.id]?0.65:1 }} disabled={employeeBankSavingIds[row.id]} onClick={()=>saveEmployeeBankAccount(row)}>{employeeBankSavingIds[row.id]?'SAVING...':'SAVE'}</button></td>
+           <td style={{ padding:'7px' }}><button style={{...btnBlack, width:'auto', padding:'8px 12px', marginTop:0, opacity:employeeBankSavingIds[row.id]?0.65:1 }} disabled={!isOwnerRole || employeeBankSavingIds[row.id]} onClick={()=>saveEmployeeBankAccount(row)}>{employeeBankSavingIds[row.id]?'SAVING...':'SAVE'}</button></td>
           </tr>
          )
         })}
@@ -51388,7 +51245,7 @@ const credit = inv?.reseller_id ? getResellerCreditBlockInfo(inv.reseller_id) : 
  {showCashAdvanceRequest && (
  <div style={{ background:'#f9f9f9', padding:'14px', borderRadius:'12px', border:'1px solid #ddd', marginTop:'8px' }}>
  <button style={{ background:'#f0f0f0', border:'none', borderRadius:'8px', padding:'7px 14px', cursor:'pointer', fontWeight:'bold', fontSize:'12px', color:'#555', marginBottom:'10px' }} onClick={()=>setShowCashAdvanceRequest(false)}> BACK</button>
- <p style={{ color:'#888', fontSize:'13px', margin:'0 0 10px' }}>Once approved, deducted from next payroll cutoff.</p>
+ <p style={{ color:'#888', fontSize:'13px', margin:'0 0 10px' }}>Payroll deductions begin after verified bank credit.</p>
  <input type="number" placeholder="Amount (PHP)" value={requestCashAmount} onChange={e=>setRequestCashAmount(e.target.value)} style={inputStyle} />
  <label style={lblS}>Reason for Cash Advance:</label>
  <select
