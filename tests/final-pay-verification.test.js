@@ -6,10 +6,10 @@ import vm from 'node:vm'
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
 const handler = app.slice(app.indexOf(' async function processFinalPay()'), app.indexOf(' async function loadPayrollHistory()'))
 
-async function run({ row = { sil_balance:5, daily_rate:505, is_active:true }, error = null, confirm = true } = {}) {
+async function run({ row = { sil_balance:5, daily_rate:505, is_active:true }, error = null, confirm = true, preview = {} } = {}) {
   const calls = { tables:[], messages:[], commands:[], confirmations:[], cleared:false }
   const context = {
-    finalPayResult: { employeeName:'Test employee', unusedSIL:5, dailyRate:505, totalCA:0, lastSalary:0, proRated13th:3450.83, silPay:2525, separationPay:0 },
+    finalPayResult: { employeeId:'test-employee', reason:'resigned', lastDate:'2026-10-22', employeeName:'Test employee', unusedSIL:5, dailyRate:505, totalCA:0, lastSalary:0, proRated13th:3450.83, silPay:2525, separationPay:0, ...preview },
     finalPayEmployeeId:'test-employee', finalPayReason:'resigned', finalPayLastDate:'2026-10-22',
     finalPaySettleCashAdvance:false, finalPaySettlementAuthorization:'', finalPayReceivableNote:'',
     supabase: { from(table) {
@@ -72,4 +72,15 @@ test('cancelling confirmation never processes or deactivates the employee', asyn
   const calls = await run({ confirm:false })
   assert.equal(calls.confirmations.length, 1)
   assert.equal(calls.commands.length, 0)
+})
+
+
+test('a stale final-pay preview cannot settle a different employee, date, or reason', async () => {
+  for (const preview of [{employeeId:'other'},{lastDate:'2026-10-21'},{reason:'retirement'}]) {
+    const calls = await run({ preview })
+    assert.deepEqual(calls.tables, [])
+    assert.deepEqual(calls.commands, [])
+    assert.deepEqual(calls.confirmations, [])
+    assert.match(calls.messages[0], /Recompute final pay/)
+  }
 })

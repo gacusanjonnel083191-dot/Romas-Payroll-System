@@ -48,3 +48,10 @@ The full release still requires source-linked obligations for payroll, 13th mont
 ## Changed files
 
 The application changes are in `src/App.jsx`, `src/CashlessPayments.jsx` and `src/rcbcGenerator.js`. The package manifest and lockfile pin the existing worksheet library. Database changes are in `supabase/migrations/20261214132219_employee_disbursement_controls.sql`. Automated coverage is in `tests/cashless-advance.test.js` and `tests/rcbc-generator.test.js`, with the synthetic workbook in `tests/fixtures/rcbc-bank-disbursement-baseline.xlsx`.
+
+## Follow-up: protect preview and workbook inputs
+
+- Final-pay calculations now read the saved leave balance instead of performing a leave sync from the preview. Missing or truncated source records stop the calculation; the preview cannot be used for a different employee, separation date or reason.
+- The 13th-month estimate aborts the entire result on a missing or incomplete payroll read. A result is displayed only for its original date range. This does not confirm statutory eligibility, basic-pay classification, or what was already paid.
+- The shared RCBC Generator workbook rejects invalid or duplicate accounts and invalid or fractional-cent payment amounts before writing. Calculations and the export audit total use integer centavos. The valid XLSX fixture still matches the original generator workbook package-member for package-member.
+- This checkpoint does **not** add bank-ready 13th-month or final-pay exports. Before enabling either, reconcile prior payments and any overlap between the two, approved payroll cutoffs, employee eligibility, and the accepted bank template. Test the new obligation, approval and bank-confirmation path in an isolated environment before a production decision. A generated file, saved payroll record, or math check is not evidence of bank credit.

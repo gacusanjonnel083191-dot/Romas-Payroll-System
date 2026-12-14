@@ -7364,7 +7364,8 @@ export default function App() {
  const [departmentLocations, setDepartmentLocations] = useState({})
  const [showDeptLocations, setShowDeptLocations] = useState(false)
  // 13th month details
- const [thirteenthDetails, setThirteenthDetails] = useState([])
+ const [thirteenthPreview, setThirteenthPreview] = useState(null)
+ const [thirteenthLoading, setThirteenthLoading] = useState(false)
  // Day off settings
  const [dayOffSettings, setDayOffSettings] = useState({})
  const [showDayOffSettings, setShowDayOffSettings] = useState(false)
@@ -8457,6 +8458,7 @@ export default function App() {
  }
  const [payrollStart, setPayrollStart] = useState(today)
  const [payrollEnd, setPayrollEnd] = useState(today)
+ const thirteenthDetails = thirteenthPreview && thirteenthPreview.from === payrollStart && thirteenthPreview.to === payrollEnd ? thirteenthPreview.rows : []
  const [payrollMonth, setPayrollMonth] = useState(today.slice(0,7))
  const [payrollCutoff, setPayrollCutoff] = useState('11-25')
  const [payrollResults, setPayrollResults] = useState([])
@@ -28042,21 +28044,35 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
  setPayrollEnd(ymDate(nextYear, nextMonth, 10))
  }
  async function computeFinalPay() {
+ setFinalPayResult(null)
  if (!finalPayEmployeeId||!finalPayLastDate) { showToast('Please select employee and last working date.','red'); return }
 
  const emp = employees.find(e=>e.id===finalPayEmployeeId)
  if (!emp) return
 
- const syncResult = await syncEmployeeSIL(emp, { silent:true })
- const activeEmp = syncResult?.employee || emp
+ // A preview must not credit, reset, or initiate a SIL cashout.
+ const { data:activeEmp, error:employeeError } = await supabase.from('employee_access')
+  .select('id,full_name,employee_code,position,hire_date,daily_rate,sil_balance').eq('id',emp.id).maybeSingle()
+ if (employeeError || !activeEmp || activeEmp.daily_rate == null || activeEmp.sil_balance == null) {
+  showToast('Cannot verify current employee rate and leave balance. No final-pay preview created.', 'red'); return
+ }
 
- const { data:allLogs } = await supabase.from('attendance_logs').select('*').eq('employee_id', finalPayEmployeeId).lte('attendance_date', finalPayLastDate).order('attendance_date', { ascending:false }).limit(60)
- const { data:lastPay } = await supabase.from('payroll_records').select('payroll_end').eq('employee_id', finalPayEmployeeId).order('payroll_end', { ascending:false }).limit(1)
+ const { data:allLogs, error:attendanceError, count:attendanceCount } = await supabase.from('attendance_logs').select('time_in,attendance_date',{count:'exact'}).eq('employee_id', finalPayEmployeeId).lte('attendance_date', finalPayLastDate).order('attendance_date', { ascending:false }).limit(60)
+ const { data:lastPay, error:lastPayError } = await supabase.from('payroll_records').select('payroll_end').eq('employee_id', finalPayEmployeeId).order('payroll_end', { ascending:false }).limit(1)
+ if (attendanceError || lastPayError || !allLogs || !lastPay || attendanceCount == null) {
+  showToast('Cannot verify attendance or payroll history. No final-pay preview created.', 'red'); return
+ }
  const lastPayEnd = lastPay?.[0]?.payroll_end || '2000-01-01'
+ if (attendanceCount > allLogs.length && allLogs.every(log=>log.attendance_date>lastPayEnd)) {
+  showToast('Attendance history is incomplete for unpaid days. Review the full attendance list first.', 'red'); return
+ }
  const unpaidDays = (allLogs?.filter(l=>l.time_in&&l.attendance_date>lastPayEnd)||[]).length
 
  const yearStart = `${finalPayLastDate.slice(0,4)}-01-01`
- const { data:yearPays } = await supabase.from('payroll_records').select('basic_pay').eq('employee_id', finalPayEmployeeId).gte('payroll_start', yearStart).lte('payroll_end', finalPayLastDate)
+ const { data:yearPays, error:yearPaysError, count:yearPayCount } = await supabase.from('payroll_records').select('basic_pay',{count:'exact'}).eq('employee_id', finalPayEmployeeId).gte('payroll_start', yearStart).lte('payroll_end', finalPayLastDate)
+ if (yearPaysError || !yearPays || yearPayCount !== yearPays.length) {
+  showToast('Cannot verify all payroll records for pro-rated 13th-month pay.', 'red'); return
+ }
  const totalBasic = yearPays?.reduce((s,p)=>s+Number(p.basic_pay||0),0)||0
  const proRated13th = totalBasic/12
 
@@ -28087,12 +28103,16 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
  else if (finalPayReason==='authorized') separationPay=Number(activeEmp.daily_rate||0)*13*yearsOfService
  else if (finalPayReason==='retirement') separationPay=Number(activeEmp.daily_rate||0)*22.5*yearsOfService
 
- const { data:cas } = await supabase.from('cash_advances').select('*').eq('employee_id', finalPayEmployeeId)
+ const { data:cas, error:cashAdvanceError, count:cashAdvanceCount } = await supabase.from('cash_advances').select('*',{count:'exact'}).eq('employee_id', finalPayEmployeeId)
+ if (cashAdvanceError || !cas || cashAdvanceCount !== cas.length) {
+  showToast('Cannot verify cash advances. No final-pay preview created.', 'red'); return
+ }
  const totalCA=(cas || []).filter(isOutstandingCashAdvance).reduce((s,c)=>s+getCashAdvanceEffectiveBalance(c),0)||0
  const lastSalary=unpaidDays*Number(activeEmp.daily_rate||0)
  const grossFinalPay=moneyRound(lastSalary+proRated13th+silPay+separationPay)
 
  setFinalPayResult({
+ employeeId:activeEmp.id,
  employeeName:activeEmp.full_name,
  employeeCode:activeEmp.employee_code,
  position:activeEmp.position,
@@ -28114,6 +28134,9 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
  totalFinalPay:grossFinalPay
  })
  }
+ const finalPayPreviewMatches = finalPayResult?.employeeId === finalPayEmployeeId &&
+  finalPayResult?.lastDate === finalPayLastDate && finalPayResult?.reason === finalPayReason
+
  function getFinalPaySettlementPreview(result = finalPayResult) {
   const gross = moneyRound(safeNum(result?.grossFinalPay, safeNum(result?.totalFinalPay,0)))
   const outstanding = moneyRound(Math.max(0, safeNum(result?.totalCA,0)))
@@ -28126,7 +28149,10 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
   }
  }
  async function processFinalPay() {
- if (!finalPayResult) return
+ if (!finalPayResult || finalPayResult.employeeId !== finalPayEmployeeId ||
+     finalPayResult.lastDate !== finalPayLastDate || finalPayResult.reason !== finalPayReason) {
+  showToast('Employee, last day or reason changed. Recompute final pay before processing.', 'red'); return
+ }
  // Re-read the SIL balance/rate before approving a previously computed final-pay preview.
  const { data:latestEmployee, error:silCheckError } = await supabase.from('employee_access')
   .select('sil_balance,daily_rate,is_active').eq('id',finalPayEmployeeId).maybeSingle()
@@ -29293,16 +29319,15 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
   try {
    const selectedRows = validation.validRows
    const XLSX = await ensureXLSXLibrary()
-   const totalAmount = selectedRows.reduce((sum, row) => sum + safeNum(row.netPay, 0), 0)
    const periodText = `${payrollStart} to ${payrollEnd}`
 
-   writeRCBCGenerator(XLSX, selectedRows, periodText, `RCBC_Generator_Input_${payrollStart}_to_${payrollEnd}.xlsx`)
+   const { totalCentavos } = writeRCBCGenerator(XLSX, selectedRows, periodText, `RCBC_Generator_Input_${payrollStart}_to_${payrollEnd}.xlsx`)
 
    await logAudit(
     'RCBC GENERATOR EXCEL EXPORTED',
     currentAdminLabel,
     'RCBC',
-    `Period: ${periodText} | Purpose: input for RCBC Employee Payments Client Program | Fields: Account Number, Amount, Name | Validated and exported: ${selectedRows.length} | Missing-account employees excluded for separate payment: ${validation.missingAccountRows.length} | Total: ${moneyRound(totalAmount).toFixed(2)}`
+    `Period: ${periodText} | Purpose: input for RCBC Employee Payments Client Program | Fields: Account Number, Amount, Name | Validated and exported: ${selectedRows.length} | Missing-account employees excluded for separate payment: ${validation.missingAccountRows.length} | Total: ${(totalCentavos / 100).toFixed(2)}`
    )
    showToast(
     `RCBC generator Excel downloaded with ${selectedRows.length} employee row(s). ${validation.missingAccountRows.length} employee(s) without accounts were excluded and must be paid separately. Import this XLSX into the RCBC Employee Payments Client Program first.`,
@@ -40863,17 +40888,32 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  <div><label style={lblS}>From:</label><input type="date" value={payrollStart} onChange={e=>setPayrollStart(e.target.value)} style={{...inputStyle, width:'auto', marginBottom:0 }} /></div>
  <div><label style={lblS}>To:</label><input type="date" value={payrollEnd} onChange={e=>setPayrollEnd(e.target.value)} style={{...inputStyle, width:'auto', marginBottom:0 }} /></div>
  </div>
- <button style={{...btnGreen, marginBottom:'8px' }} onClick={async()=>{
- const { data:empList } = await supabase.from('employee_access').select(EMPLOYEE_SELECT_FIELDS).eq('is_active', true)
- const r=[]
- for (const emp of empList||[]) {
- const { data:records } = await supabase.from('payroll_records').select('basic_pay,payroll_start,payroll_end').eq('employee_id', emp.id).gte('payroll_start', payrollStart).lte('payroll_end', payrollEnd).order('payroll_start')
- const totalBasic=records?.reduce((s,rec)=>s+Number(rec.basic_pay||0),0)||0
- const periods = records?.length||0
- r.push({ employeeName:emp.full_name, employeeCode:emp.employee_code, position:emp.position||'', department:emp.department||'', hireDate:emp.hire_date||' ', totalBasic, thirteenthMonth:totalBasic/12, periods, dailyRate:Number(emp.daily_rate||0) })
+ <button style={{...btnGreen, marginBottom:'8px' }} disabled={thirteenthLoading} onClick={async()=>{
+ const from = payrollStart
+ const to = payrollEnd
+ setThirteenthPreview(null)
+ if (!from || !to || from > to) { showToast('Select a valid date range.', 'red'); return }
+ setThirteenthLoading(true)
+ try {
+  const { data:empList, error:employeeError, count:employeeCount } = await supabase.from('employee_access')
+   .select(EMPLOYEE_SELECT_FIELDS,{count:'exact'}).eq('is_active', true)
+  if (employeeError || !empList || employeeCount !== empList.length) throw new Error('Cannot verify the complete employee list.')
+  const r=[]
+  for (const emp of empList) {
+   const { data:records, error:payrollError, count:recordCount } = await supabase.from('payroll_records')
+    .select('basic_pay,payroll_start,payroll_end',{count:'exact'}).eq('employee_id', emp.id).gte('payroll_start', from).lte('payroll_end', to).order('payroll_start')
+   if (payrollError || !records || recordCount !== records.length) throw new Error('Cannot verify all payroll records. No partial 13th-month preview was created.')
+   const totalBasic=records.reduce((sum,rec)=>sum+Number(rec.basic_pay||0),0)
+   r.push({ employeeName:emp.full_name, employeeCode:emp.employee_code, position:emp.position||'', department:emp.department||'', hireDate:emp.hire_date||' ', totalBasic, thirteenthMonth:totalBasic/12, periods:records.length, dailyRate:Number(emp.daily_rate||0) })
+  }
+  setThirteenthPreview({from,to,rows:r})
+  showToast('13th-month estimate computed. Verify eligible pay and prior releases before paying.')
+ } catch (error) {
+  showToast(error.message || 'Unable to verify the 13th-month preview.', 'red')
+ } finally {
+  setThirteenthLoading(false)
  }
- setThirteenthDetails(r); showToast(' 13th Month computed!')
- }}> COMPUTE 13TH MONTH</button>
+ }}>{thirteenthLoading ? 'Checking payroll records…' : 'COMPUTE 13TH MONTH'}</button>
 
  {thirteenthDetails.length>0 && (
  <div style={{ display:'flex', gap:'10px', marginBottom:'16px', flexWrap:'wrap' }}>
@@ -40989,7 +41029,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  <input type="date" value={finalPayLastDate} onChange={e=>setFinalPayLastDate(e.target.value)} style={inputStyle} />
  <button style={btnGreen} onClick={computeFinalPay}> COMPUTE FINAL PAY</button>
  </div>
- {finalPayResult && (
+ {finalPayResult && finalPayPreviewMatches && (
  <div style={{ background:'white', border:'2px solid #ca1b1b', borderRadius:'14px', padding:'20px' }}>
  <div style={{ background:'#fff8dc', border:'2px solid #ca1b1b', borderRadius:'8px', padding:'12px', marginBottom:'14px', textAlign:'center' }}>
  <div style={{ fontSize:'18px', fontWeight:'bold', color:'#ca1b1b' }}>{finalPayResult.employeeName}</div>
