@@ -154,15 +154,16 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     if (Boolean(TURNSTILE_SITE_KEY) !== Boolean(TURNSTILE_SECRET_KEY))
       return reply(503, {ok:false, message:'Checkout verification is temporarily unavailable.'})
     const [{data, error}, control] = await Promise.all([
-      admin.from('customer_pickup_locations').select('name,address').eq('is_active', true).order('name'),
+      admin.from('customer_pickup_locations').select('name,address,is_active').or('is_active.eq.true,pickup_only_enabled.eq.true').order('name'),
       orderingControl(admin),
     ])
     if (error || !control) return reply(503, {ok:false, message:'Ordering configuration is unavailable.'})
-    const pickupLocations = (data || []).map(location => ({...location,
-      hours:Object.hasOwn(PICKUP_HOURS, location.name) ? PICKUP_HOURS[location.name] : null}))
+    const hasDispatch = (data || []).some(location => location.is_active && Object.hasOwn(PICKUP_HOURS, location.name))
+    const pickupLocations = (data || []).map(({name,address}) => ({name,address,
+      hours:Object.hasOwn(PICKUP_HOURS, name) ? PICKUP_HOURS[name] : null}))
       .filter(location => location.hours)
     return reply(200, {ok:true, pickupLocations,
-      deliveryAvailable:SUBMISSIONS_ALLOWED_BY_SERVER && DELIVERY_ALLOWED_BY_SERVER && pickupLocations.length > 0,
+      deliveryAvailable:SUBMISSIONS_ALLOWED_BY_SERVER && DELIVERY_ALLOWED_BY_SERVER && hasDispatch,
       addressSearchAvailable:Boolean(Deno.env.get('OPENROUTESERVICE_API_KEY')),
       deliveryCoverage:DELIVERY_COVERAGE,
       orderingEnabled:control.enabled, phoneVerificationMethod:'staff_call',
@@ -246,7 +247,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     let details: Record<string, unknown> = {}
     if (fulfillmentType === 'pickup') {
       const {data: pickup, error: pickupError} = await admin.from('customer_pickup_locations')
-        .select('name,address').eq('name', locationName).eq('is_active', true).maybeSingle()
+        .select('name,address').eq('name', locationName).or('is_active.eq.true,pickup_only_enabled.eq.true').maybeSingle()
       if (pickupError || !pickup?.address) return reply(422, {ok:false, message:'This pickup point is not available yet.'})
       scheduledAt = validatePickupSchedule(pickup.name, body.date, body.time)
       if (!scheduledAt) return reply(422, {ok:false, message:'Choose a pickup time within this location’s open days and hours.'})
