@@ -272,3 +272,38 @@ html:has(.shop-dialog[open]) {overflow:hidden}
   .mascot-menu-link {padding-inline:9px;font-size:12px}
   .mascot-welcome-art img {height:175px}
 }
+
+/* Four menu items per row; keep the two featured boxes in their own spotlight. */
+.compact-shop :is(.compact-pieces,.compact-boxes) {grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.compact-shop .featured-grid {gap:8px}
+.compact-shop .featured-card {border-color:#e2c29b;background:#fffdf8;box-shadow:0 2px 9px #64312012}
+.compact-shop .featured-card .product-art {background:#fff0df;overflow:hidden}
+.compact-shop .featured-card:nth-child(2) .product-art {background:#fae9e0}
+.compact-shop .featured-card .photo-picker .clean-product-photo {transform:scale(1.95)}
+.compact-shop .featured-card .product-content {padding:6px 8px}
+.compact-shop .featured-card .featured-prices strong {color:#942735}
+.compact-shop .featured-card .holiday-saving {background:#ffe7a5;color:#532a17;border:0;font-weight:800}
+@media(max-width:700px){
+  .compact-shop :is(.compact-pieces,.compact-boxes) {gap:5px}
+  .compact-shop :is(.compact-pieces,.compact-boxes) .product-card {border-radius:10px;min-width:0}
+  .compact-shop :is(.compact-pieces,.compact-boxes) .product-art {height:clamp(54px,15vw,83px);overflow:hidden}
+  .compact-shop :is(.compact-pieces,.compact-boxes) .product-content {padding:4px 3px 5px;text-align:center}
+  .compact-shop :is(.compact-pieces,.compact-boxes) .product-content h3 {
+    display:flex;align-items:center;justify-content:center;min-height:2.45em;margin:0 0 2px;
+    font-size:clamp(10px,2.9vw,13px);line-height:1.12;overflow-wrap:anywhere
+  }
+  .compact-shop .compact-pieces .product-bottom {display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:2px}
+  .compact-shop .compact-pieces .product-bottom .price {font-size:clamp(11px,3.5vw,15px);line-height:1.15}
+  .compact-shop :is(.compact-pieces,.compact-boxes) .quick-qty {justify-content:center;gap:1px;max-width:100%;font-size:10px}
+  .compact-shop :is(.compact-pieces,.compact-boxes) .quick-qty button {min-width:24px;width:clamp(24px,7vw,35px);height:32px;border-radius:7px;font-size:17px}
+  .compact-shop :is(.compact-pieces,.compact-boxes) .quick-qty button:only-child {width:min(100%,44px)}
+  .compact-shop :is(.compact-pieces,.compact-boxes) .quick-qty span {min-width:0;padding:0 1px}
+  .compact-shop .compact-boxes .box-option-heading {display:grid;grid-template-columns:minmax(0,1fr);gap:2px;justify-items:center;font-size:10px;white-space:normal}
+  .compact-shop .compact-boxes .box-option-heading :is(button,span,strong){max-width:100%;overflow-wrap:anywhere}
+}
+@media(max-width:540px){
+  .compact-shop .featured-card {grid-template-rows:76px auto}
+  .compact-shop .featured-card .product-art {height:76px}
+  .compact-shop .featured-card .photo-picker .clean-product-photo {transform:scale(2.13)}
+  .compact-shop .featured-card h3 {margin-bottom:2px}
+}
