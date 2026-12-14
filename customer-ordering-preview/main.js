@@ -148,7 +148,7 @@ function renderShop(){
       </div>
       <div class="mascot-welcome-art" aria-hidden="true">
         <svg class="mascot-holiday-scene" viewBox="0 0 280 270" fill="none" preserveAspectRatio="xMidYMax meet"><path d="M236 25l-30 53h13l-28 43h20l-36 50h121l-35-50h20l-28-43h13z" fill="#ffd58a" opacity=".15"/><path d="M50 109l-19 33h9l-25 38h70l-24-38h8z" fill="#ffbe82" opacity=".14"/><path d="M37 56l3 9 9 3-9 3-3 9-3-9-9-3 9-3zM250 83l2 8 8 2-8 2-2 8-2-8-8-2 8-2zM235 215l3 9 9 3-9 3-3 9-3-9-9-3 9-3z" fill="#ffdf99"/><g fill="#ffe4b2" opacity=".65"><circle cx="103" cy="17" r="1.5"/><circle cx="225" cy="117" r="2"/><circle cx="16" cy="130" r="1.5"/><circle cx="268" cy="177" r="1.4"/><circle cx="82" cy="194" r="1.6"/><circle cx="61" cy="229" r="1.4"/><circle cx="260" cy="38" r="1.6"/></g></svg>
-        <img src="./assets/romas-holiday-mascot.webp" alt="" width="336" height="720" fetchpriority="high">
+        <img src="${new URL('./assets/romas-holiday-mascot.webp', import.meta.url).href}" alt="" width="336" height="720" fetchpriority="high">
       </div>
     </section>`:'<section class="compact-welcome"><div><h1>Choose your donuts</h1><p>Tap a photo to choose a quantity, or use + to add one.</p></div></section>'}
     ${featuredOffers()}
