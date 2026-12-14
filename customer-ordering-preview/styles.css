@@ -233,3 +233,42 @@ html:has(.shop-dialog[open]) {overflow:hidden}
 .menu-group {margin:12px 0 17px}
 .menu-group > h3 {display:flex;justify-content:space-between;align-items:center;line-height:1.25;color:var(--shop-ink);font-size:17px;margin:0 0 6px;padding-bottom:4px;border-bottom:1px solid var(--shop-border)}
 .menu-group > h3 > small {font-size:12px;color:var(--shop-accent)}
+
+/* Christmas homepage only. The existing seasonal clock also removes this hero. */
+[data-compact-shop][data-christmas-look] {
+  --shop-accent:#972734;
+  --shop-ink:#45231b;
+  --shop-tint:#fff0e5;
+  --shop-border:#ecdbcf;
+  --shop-hero:#771722;
+}
+[data-compact-shop][data-christmas-look] .topbar {background:#fffaf3;border-bottom:1px solid #eddcd0}
+[data-compact-shop][data-christmas-look] .topbar .brand,
+[data-compact-shop][data-christmas-look] .topbar .nav button,
+[data-compact-shop][data-christmas-look] .topbar .install-app-button {color:#5e2629}
+[data-compact-shop][data-christmas-look] .topbar .nav .active {color:white;background:#8b2631}
+[data-compact-shop][data-christmas-look] .mascot-welcome {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.82fr);position:relative;isolation:isolate;
+  min-height:265px;overflow:hidden;padding:20px clamp(16px,4vw,50px);gap:0;
+  background:radial-gradient(ellipse at 83% 43%,#a94440 0,#852d37 42%,#651722 85%);
+  border-radius:24px;
+}
+.mascot-welcome-copy {z-index:1;align-self:center;min-width:0}
+.mascot-season-label {display:inline-block;background:#701d2b;border:1px solid #e4a975a0;border-radius:999px;color:#ffe2a2;
+  padding:4px 10px;letter-spacing:.06em;font-size:clamp(9px,2.7vw,12px);font-weight:800;white-space:nowrap}
+.mascot-welcome .mascot-welcome-copy h1 {font-size:clamp(27px,7vw,55px);line-height:1.02;letter-spacing:-.025em;margin:10px 0 9px;color:#fff7e7}
+.mascot-welcome .mascot-welcome-copy p {font-size:clamp(12px,3.2vw,16px);line-height:1.5;color:#fff0db}
+.mascot-menu-link {display:inline-flex;min-height:44px;align-items:center;gap:7px;padding:8px 12px;margin-top:14px;
+  border-radius:12px;background:#ffd36c;color:#3c2019;text-decoration:none;font-weight:800;font-size:13px;white-space:nowrap}
+.mascot-menu-link:hover {background:#ffe49e}
+.mascot-menu-link:focus-visible {outline:2px solid white;outline-offset:3px}
+.mascot-welcome-art {min-width:0;align-self:stretch;position:relative;display:grid;place-items:center}
+.mascot-welcome-art img {position:relative;display:block;width:auto;max-width:100%;height:clamp(179px,54vw,263px);object-fit:contain;
+  filter:drop-shadow(0 9px 6px #40111980)}
+.mascot-holiday-scene {position:absolute;inset:-11px -12px;width:calc(100% + 24px);height:calc(100% + 22px)}
+@media(max-width:360px){
+  [data-compact-shop][data-christmas-look] .mascot-welcome {padding:14px 11px;min-height:229px;border-radius:18px}
+  .mascot-welcome .mascot-welcome-copy h1 {font-size:24px}
+  .mascot-menu-link {padding-inline:9px;font-size:12px}
+  .mascot-welcome-art img {height:175px}
+}
