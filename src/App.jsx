@@ -38278,7 +38278,7 @@ setActiveTab('sales')
  )}
  {/* Notification Panel */}
  {showNotifications && (
- <div style={{ background:'#16213e', borderBottom:'1px solid rgba(255,255,255,0.1)', maxHeight:'320px', overflowY:'auto' }}>
+ <div style={{ background:'#16213e', borderBottom:'1px solid rgba(255,255,255,0.1)', flexShrink:0, maxHeight:'320px', overflowY:'auto' }}>
  <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'8px 14px', borderBottom:'1px solid rgba(255,255,255,0.08)' }}>
  <p style={{ color:'white', fontWeight:'bold', fontSize:'11px', margin:0 }}> Unread Notifications {unreadCount>0&&<span style={{ background:'#FDD412', color:'#1a1a2e', borderRadius:'10px', padding:'1px 6px', fontSize:'9px', marginLeft:'4px' }}>{unreadCount} new</span>}</p>
  {unreadCount > 0 && <button disabled={notificationActionBusy} onClick={markAllRead} style={{ background:'none', border:'none', color:'#FDD412', fontSize:'10px', cursor:notificationActionBusy?'wait':'pointer', fontWeight:'bold', opacity:notificationActionBusy?0.65:1 }}>{notificationActionBusy?'Clearing...':'Mark all read'}</button>}
