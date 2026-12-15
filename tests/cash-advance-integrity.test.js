@@ -35,7 +35,7 @@ test('no admin login or background function can apply repayments', () => {
   assert.ok(!source.includes('autoPostApprovedPayrollExpenses'))
   const calls=source.match(/applyCashAdvanceDeductionsForPayrollPeriod\(/g)||[]
   assert.equal(calls.length,2) // declaration and explicit release only
-  assert.ok(source.includes(".eq('employee_id', emp.id).lte('advance_date', payrollEnd)"))
+  assert.ok(source.includes('first_deduction_end.lte.${payrollEnd},and(first_deduction_end.is.null,advance_date.lte.${payrollEnd})'))
   assert.ok(!between(' async function applyCashAdvanceDeductionsForPayrollPeriod(', ' async function reopenReleasedPayroll(').includes(".from('cash_advances')"))
 })
 test('expired session stops before financial RPC',async()=>{
