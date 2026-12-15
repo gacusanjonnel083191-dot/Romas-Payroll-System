@@ -6006,6 +6006,18 @@ const DOCUMENT_BATCH1A_FORMS = [
     "step": "1"
    },
    {
+    "key": "payrollAuthorityReference",
+    "label": "Verified legal-basis reference (internal, optional)",
+    "type": "text",
+    "internalOnly": true
+   },
+   {
+    "key": "payrollAuthorizationReference",
+    "label": "Signed employee authorization reference (internal, optional)",
+    "type": "text",
+    "internalOnly": true
+   },
+   {
     "key": "details",
     "label": "Charge Computation and Terms",
     "type": "textarea",
@@ -7623,6 +7635,8 @@ export default function App() {
  const [showChargesSection, setShowChargesSection] = useState(false)
  const [chargesLoading, setChargesLoading] = useState(false)
  const [ownerActionCenterExpanded, setOwnerActionCenterExpanded] = useState(true)
+ const [verifiedChargeReview, setVerifiedChargeReview] = useState(null)
+ const verifiedChargePosting = useRef(false)
  const [ownerDocumentActionBusy, setOwnerDocumentActionBusy] = useState({})
  // Expiry Tracking 
  const [showExpirySection, setShowExpirySection] = useState(false)
@@ -11377,6 +11391,51 @@ Cancel = create batch record only for existing stock.`)
  async function loadOwnerActionCenter() {
   await Promise.all([loadCompanyDocumentRecords(), loadEmployeeCharges()])
  }
+ function reviewVerifiedChargeSlip(record) {
+  const fields = getSavedDocumentValues(record).customFields
+  const earliest = [today,record.incident_date,record.effective_date,fields.dueDate].filter(Boolean).sort().at(-1)
+  const date = new Date(`${earliest}T00:00:00Z`)
+  const day = date.getUTCDate()
+  const cutoff = Number.isNaN(date.getTime()) ? '' : new Date(Date.UTC(
+   date.getUTCFullYear(), date.getUTCMonth() + (day > 25 ? 1 : 0), day <= 10 || day > 25 ? 10 : 25
+  )).toISOString().slice(0,10)
+  setVerifiedChargeReview({
+   record, cutoff, confirmed:false, posting:false,
+   authority:String(fields.payrollAuthorityReference || ''),
+   authorization:String(fields.payrollAuthorizationReference || (record.document_no ? 'Signed paper copy of ' + record.document_no : ''))
+  })
+ }
+
+ async function postReviewedChargeSlip() {
+  const review = verifiedChargeReview
+  if (!review || !review.confirmed || verifiedChargePosting.current || normalizeAdminRole(adminRole) !== 'owner') return
+  if (!review.cutoff || review.authority.trim().length < 8 || review.authorization.trim().length < 8) {
+   showToast('Enter the cutoff and both verification references.', 'red')
+   return
+  }
+  verifiedChargePosting.current = true
+  setVerifiedChargeReview(prev=>({...prev, posting:true}))
+  try {
+   const { data, error } = await supabase.rpc('post_verified_charge_slip', {
+    p_document_id: review.record.id,
+    p_expected_updated_at: review.record.updated_at,
+    p_cutoff_end: review.cutoff,
+    p_authority_ref: review.authority.trim(),
+    p_employee_auth_ref: review.authorization.trim()
+   })
+   if (error) throw error
+   if (!data?.adjustment_id) throw new Error('The server did not confirm the adjustment. Refresh before trying again.')
+   setVerifiedChargeReview(null)
+   showToast(data.already_posted ? 'Already posted. No duplicate was created.' : `Deduction posted to Payroll Adjustments. Cutoff ends ${data.cutoff_end}.`)
+   await loadOwnerActionCenter()
+  } catch (error) {
+   showToast('Deduction not confirmed: ' + (error?.message || error), 'red')
+   setVerifiedChargeReview(prev=>prev ? ({...prev,posting:false}) : prev)
+  } finally {
+   verifiedChargePosting.current = false
+  }
+ }
+
  async function createEmployeeChargeFromDocument(record) {
   if (!record?.id || String(record.form_key || '').toUpperCase() !== 'FIN-CHARGE-SLIP') return
   if (normalizeAdminRole(adminRole) !== 'owner') {
@@ -36856,6 +36915,7 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
   }
 
   ;(form.fields || []).forEach(field => {
+   if (field.internalOnly) return
    const value = getFormFieldValueFromValues(values, field.key)
    const formatted = formatDocumentFieldValue(field, value, options.blankRequired !== false)
    if (formatted || field.required || options.includeBlankOptional) rows.push([field.label, formatted])
@@ -38728,6 +38788,9 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
       {ownerOpenDocumentRecords.map(record => {
        const linkedCharge = ownerLinkedChargeByDocumentId[String(record.id)]
        const isChargeSlip = String(record.form_key || '').toUpperCase() === 'FIN-CHARGE-SLIP'
+       const canReviewVerifiedCharge = isChargeSlip && record.subject === 'Company-Paid Expense'
+        && getSavedDocumentValues(record).customFields.paymentMethod === 'Payroll Deduction'
+        && (!linkedCharge || linkedCharge.status === 'agreed')
        const isAgreement = isResellerAgreementFormKey(record.form_key)
        const busy = !!ownerDocumentActionBusy[record.id]
        return (
@@ -38745,6 +38808,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
           <div style={{ display:'flex', gap:'5px', flexWrap:'wrap', justifyContent:'flex-end' }}>
            <button style={{...btnGray, width:'auto', padding:'6px 8px', marginTop:0, fontSize:'9px' }} onClick={()=>viewCompanyDocumentRecord(record)}>VIEW</button>
            <button style={{...btnBlack, width:'auto', padding:'6px 8px', marginTop:0, fontSize:'9px' }} onClick={()=>printCompanyDocumentRecord(record)}>PRINT</button>
+           {canReviewVerifiedCharge && <button disabled={busy || !!verifiedChargeReview} style={{...btnGreen, width:'auto', padding:'6px 8px', marginTop:0, fontSize:'9px'}} onClick={()=>reviewVerifiedChargeSlip(record)}>CHARGE TO EMPLOYEE</button>}
            {isChargeSlip && !linkedCharge && <button disabled={busy} style={{...btnGreen, width:'auto', padding:'6px 8px', marginTop:0, fontSize:'9px', opacity:busy?0.6:1 }} onClick={()=>createEmployeeChargeFromDocument(record)}>{busy?'SENDING...':'APPROVE & SEND CHARGE'}</button>}
            {!isAgreement && !isChargeSlip && String(record.status || 'draft').toLowerCase()==='draft' && <button style={{...btnBlack, background:'#4a90d9', width:'auto', padding:'6px 8px', marginTop:0, fontSize:'9px' }} onClick={()=>updateCompanyDocumentRecordStatus(record,'served')}>MARK SERVED</button>}
            {!isAgreement && !['closed','completed'].includes(String(record.status || '').toLowerCase()) && <button style={{...btnGreen, width:'auto', padding:'6px 8px', marginTop:0, fontSize:'9px' }} onClick={()=>updateCompanyDocumentRecordStatus(record,'closed')}>CLOSE</button>}
@@ -38760,6 +38824,35 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
   </div>
   )}
  </div>
+ )}
+
+ {verifiedChargeReview && (
+  <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.55)',zIndex:10003,display:'grid',placeItems:'center',padding:16}}>
+   <form role="dialog" aria-modal="true" aria-labelledby="verified-charge-title" style={{background:'white',padding:20,borderRadius:12,width:'min(100%,500px)',maxHeight:'90vh',overflowY:'auto'}} onSubmit={ev=>{ev.preventDefault();postReviewedChargeSlip()}}>
+    <h3 id="verified-charge-title">Post verified payroll deduction</h3>
+    <p><strong>{verifiedChargeReview.record.employee_name}</strong> · {php(verifiedChargeReview.record.amount)}</p>
+    <p>{verifiedChargeReview.record.document_no} · {verifiedChargeReview.record.subject}</p>
+    <p>{verifiedChargeReview.record.items} {verifiedChargeReview.record.details}</p>
+    <p style={{fontSize:12}}>Compare this record to the signed paper copy. Only post eligible company-paid expenses, not losses, spoilage, shortages, installments, or charges already paid another way.</p>
+    <label style={{display:'block'}}>Payroll cutoff ending on the 10th or 25th
+     <input style={inputStyle} type="date" required min={today} value={verifiedChargeReview.cutoff} disabled={verifiedChargeReview.posting} onChange={ev=>setVerifiedChargeReview(prev=>({...prev,cutoff:ev.target.value,confirmed:false}))} />
+    </label>
+    <label style={{display:'block'}}>Verified legal-basis reference
+     <input style={inputStyle} required minLength={8} maxLength={500} value={verifiedChargeReview.authority} disabled={verifiedChargeReview.posting} onChange={ev=>setVerifiedChargeReview(prev=>({...prev,authority:ev.target.value,confirmed:false}))} />
+    </label>
+    <label style={{display:'block'}}>Signed employee authorization reference
+     <input style={inputStyle} required minLength={8} maxLength={500} value={verifiedChargeReview.authorization} disabled={verifiedChargeReview.posting} onChange={ev=>setVerifiedChargeReview(prev=>({...prev,authorization:ev.target.value,confirmed:false}))} />
+    </label>
+    <label style={{display:'block',margin:'8px 0'}}>
+     <input type="checkbox" checked={verifiedChargeReview.confirmed} disabled={verifiedChargeReview.posting} onChange={ev=>setVerifiedChargeReview(prev=>({...prev,confirmed:ev.target.checked}))} />
+     {' '}The signed copy matches this slip number, employee, reason, amount and cutoff. I verified the deduction is allowed and hasn’t already been paid.
+    </label>
+    <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}>
+     <button type="button" style={{...btnGray,width:'auto'}} disabled={verifiedChargeReview.posting} onClick={()=>setVerifiedChargeReview(null)}>Cancel</button>
+     <button type="submit" style={{...btnGreen,width:'auto'}} disabled={!verifiedChargeReview.confirmed || verifiedChargeReview.posting}>{verifiedChargeReview.posting?'Posting…':'Post deduction'}</button>
+    </div>
+   </form>
+  </div>
  )}
 
  {/* TIMED IN MODAL */}
