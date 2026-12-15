@@ -92,6 +92,8 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
  const [completedPayment,setCompletedPayment]=useState('all')
  const [completedMethod,setCompletedMethod]=useState('all')
  const [canHandoff,setCanHandoff]=useState(false)
+ const [paymentRequest,setPaymentRequest]=useState(null)
+ const [awaitingCount,setAwaitingCount]=useState(null)
  const [orders,setOrders]=useState([]),[origins,setOrigins]=useState([]),[detail,setDetail]=useState(null)
  const [selectedId,setSelectedId]=useState(null),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false)
  const [error,setError]=useState(''),[notice,setNotice]=useState('')
@@ -102,7 +104,7 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
  const list=useCallback(async()=>{
   const token=++listGeneration.current
   const r=await call('event-staff-list')
-  if(token===listGeneration.current){setOrders(r.orders||[]);setOrigins(r.origins||[]);setCanHandoff(r.canHandoff===true)}
+  if(token===listGeneration.current){setOrders(r.orders||[]);setOrigins(r.origins||[]);setCanHandoff(r.canHandoff===true);setAwaitingCount(r.awaitingPaymentCount??null)}
  },[call])
  const load=useCallback(async id=>{
   const token=++loadGeneration.current
@@ -125,7 +127,8 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
   return ()=>{active=false;++listGeneration.current;window.clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility)}
  },[enabled,view,list])
 
- const choose=useCallback(async (id,fromAlert=false) => {
+ const choose=useCallback(async (id,fromAlert=false,forPayment=false) => {
+  setPaymentRequest(forPayment?id:null)
   selected.current=id;setSelectedId(id);setDetail(null);setLoading(true);setError('');setNotice('')
   setStaffNote('');setChat('')
   const token=++loadGeneration.current
@@ -175,7 +178,7 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
  const visibleOrders=queueView==='completed' ? queueOrders.filter(o=>completedOrderMatches(o.linked_order,completedPayment,completedMethod)) : queueOrders
  const activeOrder=bucketOrder && orderQueueView(bucketOrder,{event:true})===queueView ? order : null
  function chooseView(next){
-  selected.current=null;++loadGeneration.current;setSelectedId(null);setDetail(null)
+  setPaymentRequest(null);selected.current=null;++loadGeneration.current;setSelectedId(null);setDetail(null)
   setLoading(false);setNotice('');setCompletedPayment('all');setCompletedMethod('all');setQueueView(next)
  }
  async function completeHandoff(event) {
@@ -186,18 +189,25 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
   actionBusy.current=true;setBusy(true);setError('');setNotice('')
   try {
    const verified=await confirmOrderHandoff(call,linked)
-   chooseView('completed')
-   const payment=['paid','unpaid','refunded'].includes(verified.payment_status)?verified.payment_status:'all'
+   chooseView(orderQueueView(verified))
+   const payment=['paid','refunded'].includes(verified.payment_status)?verified.payment_status:'all'
    setCompletedPayment(payment)
    setCompletedMethod(payment==='paid'?paidMethodGroup(verified):'all')
    setOrders(rows=>rows.map(row=>row.id===event.id?{...row,linked_order:{...row.linked_order,status:verified.status,
     payment_status:verified.payment_status,payment_method:orderPaymentMethod(verified)}}:row))
-   setNotice(payment==='unpaid'?'Handoff recorded. The event order is still unpaid.':'Handoff recorded. The existing payment was not changed.')
+   setNotice(verified.payment_status==='unpaid'?'Handoff recorded. Verify and record payment in Awaiting Payment.':'Handoff recorded. The existing payment was not changed.')
    onForecastChanged?.()
    void onAlertsChange?.()
    await list()
   } catch(e){setError(e.message)}
   finally{actionBusy.current=false;setBusy(false)}
+ }
+ function verifiedLinkedPayment(verified){
+  if(verified.status!=='completed'){void refresh();return}
+  chooseView('completed');setCompletedPayment('paid');setCompletedMethod(paidMethodGroup(verified))
+  setOrders(rows=>rows.map(row=>row.customer_order_id===verified.id?{...row,linked_order:{...row.linked_order,payment_status:'paid',payment_method:orderPaymentMethod(verified)}}:row))
+  setNotice('Payment recorded and receipt verified.')
+  void list().catch(e=>setError(e.message))
  }
  function linkedChange(){
   onForecastChanged?.()
@@ -226,19 +236,20 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
      <nav className="evpo-queue-tabs" aria-label="Event order status views">
       {EVENT_QUEUE_VIEWS.filter(tab=>tab.id!=='closed'||queueView==='closed'||ordersForView(orders,'closed',{event:true}).length>0).map(tab=>
        <button key={tab.id} type="button" aria-pressed={queueView===tab.id} disabled={busy}
-        onClick={()=>chooseView(tab.id)}>{tab.label} ({ordersForView(orders,tab.id,{event:true}).length}){ordersForView(orders,tab.id,{event:true}).some(o=>chatAlerts.some(a=>a.eventId===o.id))?' · !':''}</button>)}
+        onClick={()=>chooseView(tab.id)}>{tab.label} ({(tab.id==='awaitingPayment'?awaitingCount:null)??ordersForView(orders,tab.id,{event:true}).length}){ordersForView(orders,tab.id,{event:true}).some(o=>chatAlerts.some(a=>a.eventId===o.id))?' · !':''}</button>)}
      </nav>
      {queueView==='completed' && <CompletedPaymentFilters payment={completedPayment} method={completedMethod}
       setPayment={value=>{chooseView('completed');setCompletedPayment(value)}} setMethod={setCompletedMethod} busy={busy} />}
-     {orders.length===75&&<p className="evpo-muted">Showing the latest 75 event requests.</p>}
+     {queueView==='awaitingPayment' && <p className="evpo-muted">Already handed over. Verify payment before recording it.{awaitingCount>queueOrders.length?` Showing ${queueOrders.length} of ${awaitingCount}.`:''}</p>}
+     {queueView!=='awaitingPayment'&&orders.length>=75&&<p className="evpo-muted">Recent event requests.</p>}
      {visibleOrders.length?visibleOrders.map(o=>{
       const handoff=queueView==='processing'&&canHandoff?handoffAction(o.linked_order):''
       const paidMethod=o.linked_order?.payment_status==='paid'?orderPaymentMethod(o.linked_order):''
       return <div key={o.id} className="evpo-queue-entry"><button type="button" className="evpo-request" aria-pressed={o.id===selectedId} onClick={()=>void choose(o.id)} disabled={busy}>
-       <strong>{o.customer_name}</strong><span>{eventOccasionLabel(o.occasion)} · {o.event_date}</span><small>{o.guest_count} guests · {labels[eventQueueStatus(o)]||eventQueueStatus(o)}{paidMethod?` · Paid: ${paidMethod}`:''}</small>
+       <strong>{o.customer_name}</strong><span>{eventOccasionLabel(o.occasion)} · {o.event_date}</span><small>{o.guest_count} guests · {queueView==='awaitingPayment'?(o.linked_order?.fulfillment_type==='delivery'?'Delivered · Unpaid':'Picked up · Unpaid'):(labels[eventQueueStatus(o)]||eventQueueStatus(o))}{paidMethod?` · Paid: ${paidMethod}`:''}</small>
        {chatAlerts.filter(a=>a.eventId===o.id).map(a=><span key={a.orderId||a.eventId} className="evpo-tag">{chatText(a.unreadCount)}</span>)}
        {!o.reviewed_at&&o.status==='requested'&&<span className="evpo-tag">New request</span>}
-      </button>{handoff&&<button type="button" className="evpo-handoff-button" disabled={busy} onClick={()=>void completeHandoff(o)}>{handoff}</button>}</div>
+      </button>{handoff&&<button type="button" className="evpo-handoff-button" disabled={busy} onClick={()=>void completeHandoff(o)}>{handoff}</button>}{queueView==='awaitingPayment'&&canHandoff&&<button type="button" className="evpo-handoff-button" disabled={busy} onClick={()=>void choose(o.id,false,true)}>Record Payment</button>}</div>
      }):<p className="evpo-muted">No event orders in this view.</p>}
     </aside>
     <div className="evpo-detail">
@@ -257,7 +268,7 @@ export default function EventPreOrders({client,serviceUrl,publishableKey, enable
       <section className="evpo-card"><h3>Staff-only note</h3><p className="evpo-muted">Internal note, not shown to the customer.</p>
        <form onSubmit={e=>{e.preventDefault();void run('event-staff-note',{note:staffNote},'Staff note saved.')}}><label>Internal note<textarea rows="3" maxLength={700} value={staffNote} onChange={e=>setStaffNote(e.target.value)}/></label><button type="submit" disabled={busy}>Save staff note</button></form>
       </section>
-      {order.customer_order_id&&<div className="customer-order-module"><StaffOrderQueue key={order.customer_order_id} client={client} serviceUrl={serviceUrl} publishableKey={publishableKey} embedded orderKind="event" chatFocus={chatFocus?.orderId===order.customer_order_id?chatFocus:null} chatAlerts={chatAlerts} onChatAlertsChange={onAlertsChange} focusOrderId={order.customer_order_id} onOrdersChange={onAlertsChange} onForecastChanged={linkedChange} onPaymentRecorded={()=>{onPaymentRecorded?.();void refresh()}}/></div>}
+      {order.customer_order_id&&<div className="customer-order-module"><StaffOrderQueue key={order.customer_order_id} client={client} serviceUrl={serviceUrl} publishableKey={publishableKey} embedded orderKind="event" chatFocus={chatFocus?.orderId===order.customer_order_id?chatFocus:null} chatAlerts={chatAlerts} onChatAlertsChange={onAlertsChange} focusOrderId={order.customer_order_id} focusPayment={paymentRequest===order.id} onOrdersChange={onAlertsChange} onForecastChanged={linkedChange} onPaymentRecorded={onPaymentRecorded} onVerifiedPayment={verifiedLinkedPayment}/></div>}
       {(!order.customer_order_id||chatAlerts.some(a=>a.eventId===order.id&&!a.orderId))&&<section ref={legacyChatRef} className="evpo-card"><div className="evpo-between"><h3>{order.customer_order_id?'Original event request chat':'Private order chat'}</h3><button type="button" className="evpo-secondary" disabled={busy} onClick={()=>void run('event-staff-chat-read',{},'Chat marked as read.')}>Mark chat read</button></div>
        <div className="evpo-messages" aria-live="polite">{(detail.originalMessages??detail.messages)?.length?(detail.originalMessages??detail.messages).map(m=><p key={m.id}><strong>{m.sender==='staff'?'Roma’s Donuts':'Customer'}</strong> <small>{dateTime(m.created_at)}</small><br/>{m.body}</p>):<p>No messages yet.</p>}</div>
        {!order.customer_order_id&&!closedStatuses.has(order.status)&&<form onSubmit={e=>{e.preventDefault();if(chat.trim())void run('event-staff-message',{message:chat.trim()},'Reply sent.',()=>setChat(''))}}>

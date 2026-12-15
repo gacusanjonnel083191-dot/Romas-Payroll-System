@@ -86,12 +86,16 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
   return unreviewed.error||unread.error||active.error||active.data?.length>1000?fail(503,'Could not refresh event alerts.'):ok({newCount:unreviewed.count||0,unreadCount:unread.count||0,chats:[...threadAlerts.values()],activeCount:(active.data||[]).filter(o=>!['completed','cancelled','declined'].includes(o.linked_order?.status)).length})
  }
  if(action==='event-staff-list'){
-  const [{data,error},origins]=await Promise.all([
-   admin.from(TABLE).select('id,customer_name,occasion,event_date,event_time,package_id,guest_count,status,reviewed_at,created_at,customer_order_id,linked_order:customer_orders!event_preorders_customer_order_id_fkey(id,status,scheduled_at,fulfillment_type,payment_status,total)').order('created_at',{ascending:false}).limit(75),
+  const fields='id,customer_name,occasion,event_date,event_time,package_id,guest_count,status,reviewed_at,created_at,customer_order_id'
+  const linked='linked_order:customer_orders!event_preorders_customer_order_id_fkey'
+  const columns='(id,status,scheduled_at,fulfillment_type,payment_status,total)'
+  const [{data,error},awaiting,origins]=await Promise.all([
+   admin.from(TABLE).select(fields+','+linked+columns).order('created_at',{ascending:false}).limit(75),
+   admin.from(TABLE).select(fields+','+linked+'!inner'+columns,{count:'exact'}).eq('linked_order.status','completed').eq('linked_order.payment_status','unpaid').order('event_date',{ascending:true}).order('id',{ascending:true}).limit(75),
    admin.from('customer_pickup_locations').select('name').eq('is_active',true).not('latitude','is',null).not('longitude','is',null).order('name'),
   ])
-  if(error||origins.error)return fail(503,'Could not load event requests.')
-  const rows=data||[]
+  if(error||awaiting.error||origins.error)return fail(503,'Could not load event requests.')
+  const rows=[...new Map([...(data||[]),...(awaiting.data||[])].map(row=>[row.id,row])).values()]
   const closedIds=rows.filter(row=>row.status==='closed'&&!row.linked_order).map(row=>row.id)
   const audit=closedIds.length
    ?await admin.from('event_preorder_status_events').select('preorder_id,action').in('preorder_id',closedIds)
@@ -101,7 +105,7 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
   const closed=new Map()
   for(const entry of audit.data||[])if(!closed.has(entry.preorder_id))closed.set(entry.preorder_id,entry.action)
   const methods=await orderPaymentMethods(admin,rows.map(row=>row.linked_order))
-  return ok({orders:rows.map(row=>({...row,closed_action:closed.get(row.id)||null,linked_order:row.linked_order?{...row.linked_order,payment_method:methods.get(row.linked_order.id)||null}:null})),origins:origins.data||[],canHandoff:staff.accessLevel==='full'})
+  return ok({orders:rows.map(row=>({...row,closed_action:closed.get(row.id)||null,linked_order:row.linked_order?{...row.linked_order,payment_method:methods.get(row.linked_order.id)||null}:null})),origins:origins.data||[],canHandoff:staff.accessLevel==='full',awaitingPaymentCount:awaiting.count||0})
  }
  const id=String(body.orderId||'')
  if(!UUID.test(id))return fail(422,'Choose an event request.')

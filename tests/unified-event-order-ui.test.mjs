@@ -113,6 +113,8 @@ test('event inbox shows separate tabs and only the matching order records',async
   {...base,id:'cancelled',customer_name:'Cancelled Event',status:'closed',closed_action:'cancelled'},
   {...base,id:'declined',customer_name:'Declined Event',status:'closed',closed_action:'declined'},
   {...base,id:'legacy',customer_name:'Legacy Event',status:'closed'},
+  {...base,id:'waiting',customer_name:'Handed-over Event',status:'quoted',linked_order:{status:'completed',payment_status:'unpaid',fulfillment_type:'pickup'}},
+  {...base,id:'settled',customer_name:'Settled Event',status:'quoted',linked_order:{status:'completed',payment_status:'paid',payment_method:'Cash'}},
  ]
  globalThis.fetch=async(url,options)=>{
   assert.equal(JSON.parse(options.body).action,'event-staff-list')
@@ -122,7 +124,7 @@ test('event inbox shows separate tabs and only the matching order records',async
  render(React.createElement(Queue,{client,serviceUrl:'http://localhost',publishableKey:'local-test-only',enabled:true}))
  try{
   await waitFor(()=>assert.ok(screen.getByText('Pending Event')))
-  for(const [tab,name] of [['Ongoing','Ongoing Event'],['Future Reservations','Reserved Event'],['Cancelled','Cancelled Event'],['Voided / Declined','Declined Event'],['Closed (legacy)','Legacy Event']]){
+  for(const [tab,name] of [['Awaiting Payment','Handed-over Event'],['Completed','Settled Event'],['Ongoing','Ongoing Event'],['Future Reservations','Reserved Event'],['Cancelled','Cancelled Event'],['Voided / Declined','Declined Event'],['Closed (legacy)','Legacy Event']]){
    const button=screen.getByRole('button',{name:tab+' (1)',exact:true})
    fireEvent.click(button)
    assert.equal(button.getAttribute('aria-pressed'),'true')
@@ -303,7 +305,7 @@ test('chat inbox identifies matching invoices and explicitly labels requests wit
  }finally{view.unmount()}
 })
 
-test('Ongoing quick pickup and delivery move to Completed without posting payment',async()=>{
+test('Unpaid handoff waits for verified payment; already-paid delivery goes straight to GCash',async()=>{
  const Queue=await component('src/customerOrders/StaffOrderQueue.jsx')
  const originalFetch=globalThis.fetch,originalConfirm=window.confirm,requests=[]
  let orders=[
@@ -321,7 +323,12 @@ test('Ongoing quick pickup and delivery move to Completed without posting paymen
    assert.equal(req.expectedStatus,current.status)
    orders=orders.map(row=>row.id===req.orderId?{...row,status:'completed',payment_method:row.payment_status==='paid'?'GCash':null}:row)
   }
-  if(req.action==='staff-get')response={ok:true,order:{...current,receipt:current.payment_status==='paid'?{payment_method:'GCash'}:null,items:[],messages:[]}}
+  if(req.action==='staff-pay'){
+   assert.equal(current.id,'A');assert.equal(current.status,'completed');assert.equal(current.payment_status,'unpaid');assert.equal(req.paymentMethod,'Cash')
+   orders=orders.map(row=>row.id===current.id?{...row,payment_status:'paid',payment_method:'Cash'}:row)
+   response={ok:true,saleId:'SALE-A'}
+  }
+  if(req.action==='staff-get')response={ok:true,order:{...current,receipt:current.payment_status==='paid'?{payment_method:current.payment_method,sale_id:current.id==='A'?'SALE-A':'SALE-B',amount:current.total}:null,items:[],messages:[]}}
   return {ok:true,json:async()=>response}
  }
  const client={auth:{getSession:async()=>({data:{session:{access_token:'fake'}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}}
@@ -331,13 +338,25 @@ test('Ongoing quick pickup and delivery move to Completed without posting paymen
   fireEvent.click(screen.getByRole('button',{name:/^Ongoing/}))
   fireEvent.click(screen.getByRole('button',{name:'Mark as Picked Up'}))
   await waitFor(()=>assert.ok(screen.getByRole('button',{name:'Record Payment'})))
-  assert.equal(screen.getByRole('button',{name:'Unpaid',exact:true}).getAttribute('aria-pressed'),'true')
+  assert.equal(screen.getByRole('button',{name:/^Awaiting Payment/}).getAttribute('aria-current'),'page')
+  assert.equal(requests.some(r=>r.action==='staff-pay'),false)
+  fireEvent.click(screen.getByRole('button',{name:/^Completed/}))
+  assert.equal(screen.queryByText('Unpaid pickup'),null)
+  fireEvent.click(screen.getByRole('button',{name:/^Awaiting Payment/}))
+  fireEvent.click(screen.getByRole('button',{name:'Record Payment'}))
+  await waitFor(()=>assert.ok(screen.getByRole('button',{name:'Record paid online sale'}).disabled))
+  fireEvent.click(screen.getByLabelText('I verified receipt of the full payment.'))
+  fireEvent.click(screen.getByRole('button',{name:'Record paid online sale'}))
+  await waitFor(()=>assert.equal(screen.getByRole('button',{name:'Cash',exact:true}).getAttribute('aria-pressed'),'true'))
+  assert.ok(screen.getByText('Unpaid pickup'))
+  fireEvent.click(screen.getByRole('button',{name:/^Awaiting Payment/}))
+  assert.equal(screen.queryByText('Unpaid pickup'),null)
   fireEvent.click(screen.getByRole('button',{name:/^Ongoing/}))
   fireEvent.click(screen.getByRole('button',{name:'Mark as Delivered'}))
   await waitFor(()=>assert.equal(screen.getByRole('button',{name:'GCash',exact:true}).getAttribute('aria-pressed'),'true'))
   assert.ok(screen.getByText('Paid delivery'))
   assert.equal(screen.queryByText('Unpaid pickup'),null)
-  assert.equal(requests.some(r=>r.action==='staff-pay'),false)
+  assert.equal(requests.filter(r=>r.action==='staff-pay').length,1)
   assert.equal(requests.filter(r=>r.action==='staff-handoff').length,2)
  }finally{cleanup();window.confirm=originalConfirm;globalThis.fetch=originalFetch}
 })

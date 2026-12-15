@@ -4,6 +4,7 @@ export const ORDER_QUEUE_VIEWS = [
   {id:'pending', label:'Needs Review'},
   {id:'processing', label:'Ongoing'},
   {id:'reservations', label:'Future Reservations'},
+  {id:'awaitingPayment', label:'Awaiting Payment'},
   {id:'completed', label:'Completed'},
   {id:'cancelled', label:'Cancelled'},
   {id:'voided', label:'Voided / Declined'},
@@ -28,7 +29,7 @@ export function orderQueueView(order, {event=false, now=Date.now()}={}) {
         :event && /^\d{4}-\d{2}-\d{2}$/.test(order.event_date||'') && order.event_date>manilaQueueDate(now)
       return future?'reservations':'processing'
     }
-    case 'completed': return 'completed'
+    case 'completed': return (event?order.linked_order:order)?.payment_status==='unpaid'?'awaitingPayment':'completed'
     case 'cancelled': return 'cancelled'
     case 'declined': case 'voided': return 'voided'
     case 'closed': return 'closed'
@@ -61,7 +62,7 @@ export function finalStatusEvent(order) {
 }
 
 export const COMPLETED_PAYMENT_VIEWS = [
-  {id:'all',label:'All'}, {id:'paid',label:'Paid'}, {id:'unpaid',label:'Unpaid'}, {id:'refunded',label:'Refunded'},
+  {id:'all',label:'All'}, {id:'paid',label:'Paid'}, {id:'refunded',label:'Refunded'},
 ]
 export const PAID_METHOD_VIEWS = [
   {id:'all',label:'All paid'}, {id:'cash',label:'Cash'}, {id:'gcash',label:'GCash'}, {id:'other',label:'Other / unknown'},
@@ -74,7 +75,7 @@ export function paidMethodGroup(order) {
   return method==='cash'||method==='gcash'?method:'other'
 }
 export function completedOrderMatches(order, payment='all', method='all') {
-  if (order?.status!=='completed') return false
+  if (order?.status!=='completed'||order.payment_status==='unpaid') return false
   if (payment==='all') return true
   if (order.payment_status!==payment) return false
   return payment!=='paid'||method==='all'||paidMethodGroup(order)===method

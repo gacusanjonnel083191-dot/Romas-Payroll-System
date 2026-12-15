@@ -413,6 +413,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       pending:['pending_confirmation'],
       processing:['accepted','preparing','ready','out_for_delivery'],
       reservations:['accepted'],
+      awaitingPayment:['completed'],
       completed:['completed'],
       cancelled:['cancelled'],
       declined:['declined'],
@@ -425,6 +426,8 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
         let query=scoped(admin.from('customer_orders').select(ORDER_FIELDS,{count:'exact'})).in('status',statuses)
         if(group==='reservations')query=query.gte('scheduled_at',nextDay)
         else if(group==='processing')query=query.or(`status.neq.accepted,scheduled_at.lt.${nextDay}`)
+        if(group==='awaitingPayment')query=query.eq('payment_status','unpaid').order('scheduled_at',{ascending:true})
+        else if(group==='completed')query=query.or('payment_status.neq.unpaid,payment_status.is.null')
         if(['pending','processing','reservations'].includes(group))query=query.order('scheduled_at',{ascending:true})
         return {group,result:await query.order('created_at',{ascending:false}).limit(100)}
       })),
@@ -448,12 +451,18 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       .sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at))
     if (unavailable || !control || eventsError || originsError || removalsError || retailInvoicesError)
       return reply(503, {ok:false, message:'Order queue or ordering status is unavailable.'})
+    const invoiceOrderIds=new Set((retailInvoices||[]).map(row=>row.order_id))
+    const unpaidWithoutInvoice=orders.filter(row=>row.status==='completed'&&row.payment_status==='unpaid'&&!invoiceOrderIds.has(row.id)).map(row=>row.id)
+    const {data:awaitingInvoices,error:awaitingInvoiceError}=unpaidWithoutInvoice.length
+      ? await invoiceScoped(admin.from('customer_order_retail_invoices').select('id,order_id,invoice_number,status,customer_name,scheduled_at,fulfillment_type,total,issued_at,customer_orders!inner(event_preorder_id)')).eq('status','active').in('order_id',unpaidWithoutInvoice).limit(100)
+      : {data:[],error:null}
+    if(awaitingInvoiceError)return reply(503,{ok:false,message:'Unpaid order invoices are unavailable.'})
     const methods = await orderPaymentMethods(admin,orders)
     return reply(200, {ok:true, orders:orders.map(order=>({...order,payment_method:methods.get(order.id)||null})), orderCounts, accessLevel:staff.accessLevel,
         orderingControl:control, orderingEvents:events || [], deliveryOrigins:origins || [],
         canReviewRetailInvoices:staff.isOwner && staff.accessLevel === 'full',
         pendingRetailInvoiceRemovals:invoiceRemovals || [],
-        retailInvoices:retailInvoices || [], retailInvoiceCount:retailInvoiceCount || 0,
+        retailInvoices:[...(retailInvoices||[]),...(awaitingInvoices||[])], retailInvoiceCount:retailInvoiceCount || 0,
         automaticDeliveryQuoteAvailable:Boolean(Deno.env.get('OPENROUTESERVICE_API_KEY'))})
   }
   const orderId = cleanText(body.orderId, 40)

@@ -69,7 +69,9 @@ test('completion action and paid filters do not confuse status, unknown method, 
  assert.equal(handoffAction({...base,scheduled_at:'2026-12-16T00:00:00+08:00'},now),'')
  assert.equal(handoffAction({...base,payment_status:'refunded'},now),'')
  const completed={...base,status:'completed'}
- assert.equal(completedOrderMatches(completed,'unpaid'),true)
+ assert.equal(orderQueueView(completed,{now}),'awaitingPayment')
+ assert.equal(orderQueueView({status:'accepted',linked_order:completed},{event:true,now}),'awaitingPayment')
+ assert.equal(completedOrderMatches(completed,'all'),false)
  assert.equal(completedOrderMatches(completed,'paid','cash'),false)
  const paid={...completed,payment_status:'paid',payment_method:'GCash'}
  assert.equal(completedOrderMatches(paid,'paid','gcash'),true)

@@ -133,7 +133,7 @@ function Login({client, stagingPreview}) {
   </div></main>
 }
 
-export default function StaffOrderQueue({client: providedClient = null, serviceUrl = url, publishableKey = key, embedded = false, onOrdersChange, onPaymentRecorded, onForecastChanged, orderKind = 'all', focusOrderId = null, chatFocus = null, chatAlerts = [], onOpenChat, onChatAlertsChange}) {
+export default function StaffOrderQueue({client: providedClient = null, serviceUrl = url, publishableKey = key, embedded = false, onOrdersChange, onPaymentRecorded, onVerifiedPayment, onForecastChanged, orderKind = 'all', focusOrderId = null, focusPayment = false, chatFocus = null, chatAlerts = [], onOpenChat, onChatAlertsChange}) {
   const client = useMemo(() => providedClient || (url && key ? createClient(url, key, {
     auth: {persistSession:true, autoRefreshToken:true},
   }) : null), [providedClient])
@@ -146,7 +146,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   const [completedMethod,setCompletedMethod] = useState('all')
   const [handoffNotice,setHandoffNotice] = useState('')
   const handoffBusy=useRef(false)
-  const paymentFocus=useRef(null)
+  const paymentFocus=useRef(focusPayment?focusOrderId:null)
   const paymentAnchor=useRef(null)
   const [orderCounts,setOrderCounts] = useState({})
   const [retailInvoices,setRetailInvoices] = useState([])
@@ -172,6 +172,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
     setDetailRefresh(value=>value+1)
   },[chatFocus])
   const [detailRefresh,setDetailRefresh] = useState(0)
+  useEffect(()=>{if(focusPayment&&focusOrderId){paymentFocus.current=focusOrderId;setSelectedId(focusOrderId);setDetailRefresh(value=>value+1)}},[focusPayment,focusOrderId])
   const [message,setMessage] = useState('')
   const [editingNote,setEditingNote] = useState(false)
   const [statusNote,setStatusNote] = useState('')
@@ -209,7 +210,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
     return [order.order_code,order.customer_name,invoice?.invoice_number].some(value=>String(value??'').toLowerCase().includes(search))
   }),[completedRows,invoiceByOrder,search])
   const selected = useMemo(()=>visibleOrders.find(order=>order.id===(focusOrderId||selectedId)),[visibleOrders,selectedId,focusOrderId])
-  const selectedDetail = (selected || chatFocus?.orderId===selectedId) && detail?.id===selectedId ? detail : null
+  const selectedDetail = (selected || focusOrderId===selectedId || chatFocus?.orderId===selectedId) && detail?.id===selectedId ? detail : null
   const selectedAlert=chatAlerts.find(alert=>alert.orderId===selectedId)
   useEffect(()=>{
     if(!selectedDetail)return
@@ -232,7 +233,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
     paymentFocus.current=null
     paymentAnchor.current.scrollIntoView?.({block:'center'})
     paymentAnchor.current.focus?.({preventScroll:true})
-  },[selectedDetail?.id])
+  },[selectedDetail?.id,accessLevel,focusPayment])
   function changeQueueView(view) {
     setHandoffNotice('')
     setCompletedPayment('all')
@@ -359,10 +360,12 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
     return ()=>{active=false}
   },[routeOrderId,routeEligible,deliveryOrigin,accessLevel,automaticDeliveryQuoteAvailable,request])
 
-  function showCompleted(order) {
+  function showHandoffResult(order) {
     if (focusOrderId) return
-    const payment=['paid','unpaid','refunded'].includes(order.payment_status)?order.payment_status:'all'
-    changeQueueView('completed')
+    const view=orderQueueView(order)
+    changeQueueView(view)
+    if(view!=='completed')return
+    const payment=['paid','refunded'].includes(order.payment_status)?order.payment_status:'all'
     setCompletedPayment(payment)
     setCompletedMethod(payment==='paid'?paidMethodGroup(order):'all')
   }
@@ -378,9 +381,9 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       setOrders(rows=>rows.some(row=>row.id===verified.id)
         ? rows.map(row=>row.id===verified.id?{...row,...verified,payment_method:orderPaymentMethod(verified)}:row)
         : [{...verified,payment_method:orderPaymentMethod(verified)},...rows])
-      showCompleted(verified)
+      showHandoffResult(verified)
       setHandoffNotice(verified.payment_status==='unpaid'
-        ? 'Handoff recorded. The order is still unpaid.' : 'Handoff recorded. The existing payment was not changed.')
+        ? 'Handoff recorded. Verify and record payment in Awaiting Payment.' : 'Handoff recorded. The existing payment was not changed.')
       onForecastChanged?.()
     } catch(failure){setError(failure.message)}
     finally{handoffBusy.current=false;setBusy(false)}
@@ -398,6 +401,10 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       if(!focusOrderId&&['cancelled','declined'].includes(status))changeQueueView(orderQueueView({...detail,status}))
       await refresh()
       const result = await request('staff-get',{orderId:detail.id})
+      if(status==='completed'&&result.order?.status==='completed') {
+        showHandoffResult(result.order)
+        if(result.order.payment_status==='unpaid')setHandoffNotice('Handoff recorded. Verify and record payment in Awaiting Payment.')
+      }
       setDetail(result.order)
     } catch(failure){setError(failure.message)}
     finally{setBusy(false)}
@@ -521,7 +528,8 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       if (verified?.id!==detail.id || verified.payment_status!=='paid' || !saved.saleId || verified.receipt?.sale_id!==saved.saleId || Number(verified.receipt.amount)!==Number(detail.total))
         throw new Error('Payment was submitted, but the receipt could not be verified. Refresh before trying again.')
       await refresh()
-      if(verified.status==='completed') showCompleted(verified)
+      if(verified.status==='completed') showHandoffResult(verified)
+      onVerifiedPayment?.(verified)
       setHandoffNotice('Payment recorded and receipt verified.')
     } catch(failure){setError(failure.message)}
     finally{setBusy(false)}
@@ -614,6 +622,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
         {!focusOrderId && <label className="staff-order-search">Find an order in this tab
           <input type="search" value={orderSearch} onChange={event=>setOrderSearch(event.target.value)} placeholder="Customer, order or invoice number" />
         </label>}
+        {queueView==='awaitingPayment' && <p className="staff-hint">Already delivered or picked up. Record payment only after confirming receipt.</p>}
         {queueView==='voided' && <p className="staff-hint">Declined or voided orders. Invoice voids are tracked separately.</p>}
         {matchingOrders.length===0 && <p>{search?'No matching orders in this tab.':'No orders in this view.'}</p>}
         {(queueView==='voided'?orderCounts.declined:orderCounts[queueView]) > visibleOrders.length && <p className="staff-hint">Showing {visibleOrders.length} of {queueView==='voided'?orderCounts.declined:orderCounts[queueView]} orders in this view.</p>}
@@ -629,7 +638,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
               <span className="staff-order-card-top"><strong>{order.customer_name}</strong><span className="staff-payment-badge" data-payment-tone={badge.tone}>{badge.label}{paidMethod? ` · ${paidMethod}`:''}</span></span>
               <span className="staff-order-card-code">{order.order_code}{invoice && <> · {invoice.invoice_number}</>}</span>
               <span>{when(order.scheduled_at)} · {order.fulfillment_type==='delivery'?'Delivery':'Pickup'}</span>
-              <span className="staff-order-card-total"><span>{order.status.replaceAll('_',' ')}</span><strong>{order.fulfillment_type==='delivery'&&!order.delivery_quoted_at?'Fee pending':money(order.total)}</strong></span>
+              <span className="staff-order-card-total"><span>{orderQueueView(order)==='awaitingPayment'?(order.fulfillment_type==='delivery'?'Delivered':'Picked up'):order.status.replaceAll('_',' ')}</span><strong>{order.fulfillment_type==='delivery'&&!order.delivery_quoted_at?'Fee pending':money(order.total)}</strong></span>
               {alert && (!onOpenChat || !invoice) && <strong className="staff-order-chat-indicator">{chatText(alert.unreadCount)}</strong>}
             </button>
             {invoice && <div className="staff-order-card-actions">
@@ -648,7 +657,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       {selectedId && <div className="staff-order-detail-overlay" role="presentation" onClick={closeSelectedOrder}>
       <section className="staff-panel staff-detail" role="dialog" aria-modal="true" aria-label="Selected order" onClick={event=>event.stopPropagation()}>
         <button type="button" className="staff-detail-close" onClick={closeSelectedOrder}>Close order</button>
-        {!selectedDetail ? <p>{selected||chatFocus?.orderId===selectedId?'Loading order…':'Select an order.'}</p> : <>
+        {!selectedDetail ? <p>{selected||focusOrderId===selectedId||chatFocus?.orderId===selectedId?'Loading order…':'Select an order.'}</p> : <>
           <div className="staff-title"><h2>{selectedDetail.order_code}</h2><span>{selectedDetail.status.replaceAll('_',' ')}</span></div>
           {voidEvent && <p className="staff-void-audit" role="status"><strong>{selectedDetail.status==='cancelled'?'Cancelled':selectedDetail.status==='voided'?'Voided':'Declined'} by {voidEvent.actor_name || (voidEvent.actor==='customer'?'Customer':'System')}</strong> on {when(voidEvent.created_at)}{voidEvent.note?` · ${voidEvent.note}`:''}. Full activity appears in Order history below.</p>}
           <p><strong>{detail.customer_name}</strong> · {detail.customer_phone}</p>
