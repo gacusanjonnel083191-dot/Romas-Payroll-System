@@ -6330,6 +6330,34 @@ function decodeCompanyDocumentFormData(rawValue) {
  }
 }
 
+function getSavedDocumentValues(record = {}) {
+ const structured = decodeCompanyDocumentFormData(record.remarks)
+ const structuredValues = structured?.values || {}
+ return {
+  documentNo:record.document_no || structuredValues.documentNo || '',
+  formKey:record.form_key || structuredValues.formKey || '',
+  documentDate:record.document_date || structuredValues.documentDate || '',
+  incidentDate:record.incident_date || structuredValues.incidentDate || '',
+  effectiveDate:record.effective_date || structuredValues.effectiveDate || '',
+  amount:record.amount ?? structuredValues.amount ?? '',
+  deductionPerCutoff:record.deduction_per_cutoff ?? structuredValues.deductionPerCutoff ?? '',
+  subject:structuredValues.subject ?? record.subject ?? '',
+  details:structuredValues.details ?? record.details ?? '',
+  items:structuredValues.items ?? record.items ?? '',
+  remarks:structured ? (structuredValues.remarks || '') : (record.remarks || ''),
+  preparedBy:record.prepared_by || structuredValues.preparedBy || '',
+  approvedBy:record.approved_by || structuredValues.approvedBy || '',
+  customFields:{
+   ...(structuredValues.customFields || {}),
+   agreementEndDate:record.agreement_end_date || structuredValues?.customFields?.agreementEndDate || '',
+   resellerId:record.reseller_id || structuredValues?.customFields?.resellerId || '',
+   resellerName:record.reseller_name || structuredValues?.customFields?.resellerName || '',
+   signedFileUrl:record.signed_file_url || structuredValues?.customFields?.signedFileUrl || '',
+   signedFileName:record.signed_file_name || structuredValues?.customFields?.signedFileName || ''
+  }
+ }
+}
+
 const DOCUMENT_CENTER_CATEGORIES = [
  'HR & Employee',
  'Payroll & Salary',
@@ -36867,34 +36895,6 @@ function PosMonitorPanel({ adminRole, isOwnerRole, currentAdminLabel, logAudit }
    await loadCompanyDocumentRecords()
   } catch (err) {
    showToast('Failed to void document: ' + (err?.message || err), 'red')
-  }
- }
-
- const getSavedDocumentValues = (record = {}) => {
-  const structured = decodeCompanyDocumentFormData(record.remarks)
-  const structuredValues = structured?.values || {}
-  return {
-   documentNo:record.document_no || structuredValues.documentNo || '',
-   formKey:record.form_key || structuredValues.formKey || '',
-   documentDate:record.document_date || structuredValues.documentDate || '',
-   incidentDate:record.incident_date || structuredValues.incidentDate || '',
-   effectiveDate:record.effective_date || structuredValues.effectiveDate || '',
-   amount:record.amount ?? structuredValues.amount ?? '',
-   deductionPerCutoff:record.deduction_per_cutoff ?? structuredValues.deductionPerCutoff ?? '',
-   subject:structuredValues.subject ?? record.subject ?? '',
-   details:structuredValues.details ?? record.details ?? '',
-   items:structuredValues.items ?? record.items ?? '',
-   remarks:structured ? (structuredValues.remarks || '') : (record.remarks || ''),
-   preparedBy:record.prepared_by || structuredValues.preparedBy || '',
-   approvedBy:record.approved_by || structuredValues.approvedBy || '',
-   customFields:{
-    ...(structuredValues.customFields || {}),
-    agreementEndDate:record.agreement_end_date || structuredValues?.customFields?.agreementEndDate || '',
-    resellerId:record.reseller_id || structuredValues?.customFields?.resellerId || '',
-    resellerName:record.reseller_name || structuredValues?.customFields?.resellerName || '',
-    signedFileUrl:record.signed_file_url || structuredValues?.customFields?.signedFileUrl || '',
-    signedFileName:record.signed_file_name || structuredValues?.customFields?.signedFileName || ''
-   }
   }
  }
 
