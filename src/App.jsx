@@ -27,6 +27,8 @@ import {summarizeAcceptedOnlineOrders} from './customerOrderForecast.js'
 import StaffOrderQueue from './customerOrders/StaffOrderQueue.jsx'
 import RetailInvoiceCard, {useRetailInvoiceRegister} from './customerOrders/RetailInvoiceList.jsx'
 import {isWebsiteOrderLedgerEntry,manilaInvoiceDay,mergeInvoiceCards,onlineInvoiceMatchesStatus,sharedInvoiceDays} from './customerOrders/invoiceRegister.mjs'
+import {fetchOnlineInvoicePrintPages} from './customerOrders/bulkInvoicePrint.mjs'
+import {retailInvoicePngPage} from './customerOrders/retailInvoiceWord.mjs'
 import {callStaffOrdering} from './customerOrders/staffApi.mjs'
 import {countActiveCustomerOrders} from './customerOrders/orderNotifications.mjs'
 import EventPreOrders from './EventPreOrders.jsx'
@@ -16538,9 +16540,9 @@ function buildDeliveryInvoicePrintCSS() {
    return contentCanvas
  }
 
- async function downloadDeliveryInvoiceWordImageFile(filename, invoices) {
+ async function downloadDeliveryInvoiceWordImageFile(filename, invoices, onlinePages = []) {
    const invoiceList = Array.isArray(invoices) ? invoices : []
-   if (!invoiceList.length) throw new Error('No invoices are available for Word export.')
+   if (!invoiceList.length && !onlinePages.length) throw new Error('No invoices are available for Word export.')
 
    const imageFiles = []
    for (let idx = 0; idx < invoiceList.length; idx++) {
@@ -16549,6 +16551,8 @@ function buildDeliveryInvoicePrintCSS() {
      const blob = await invoiceCanvasToBlob(invoiceCanvas)
      imageFiles.push(new Uint8Array(await blob.arrayBuffer()))
    }
+
+   for (const {invoice,order} of onlinePages) imageFiles.push(await retailInvoicePngPage(invoice, order))
 
    const bodyXml = imageFiles.map((_, idx) => {
      const pageBreak = idx > 0 ? '<w:pageBreakBefore/>' : ''
@@ -16858,8 +16862,14 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
 
  async function printAllDailyInvoices(date) {
    try {
-     const dayInvoices = await getFreshDeliveryInvoicesForPrintByDate(date)
-     if (dayInvoices.length === 0) { showToast(' No saved invoices for this date.','red'); return }
+     const [dayInvoices,onlinePages] = await Promise.all([
+       getFreshDeliveryInvoicesForPrintByDate(date),
+       ONLINE_FORECAST_ENABLED
+         ? fetchOnlineInvoicePrintPages((action,payload)=>callStaffOrdering(supabase,supabaseUrl,supabaseKey,action,payload), date)
+         : Promise.resolve([])
+     ])
+     const total = dayInvoices.length + onlinePages.length
+     if (total === 0) { showToast(' No saved invoices for this date.','red'); return }
      const verified = []
      const held = []
      for (const invoice of dayInvoices) {
@@ -16867,14 +16877,15 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
        if (reason) held.push(`${invoice.invoice_number || invoice.id}: ${reason}`)
        else verified.push(invoice)
      }
+     const count = verified.length + onlinePages.length
      if (held.length) {
        const report = `Held for review (${held.length}):\n${held.join('\n')}`
-       if (!verified.length) { window.alert(`No invoices can be printed for ${date}.\n\n${report}`); return }
-       if (!window.confirm(`Print ${verified.length} of ${dayInvoices.length} invoices for ${date}?\n\n${report}`)) return
+       if (!count) { window.alert(`No invoices can be printed for ${date}.\n\n${report}`); return }
+       if (!window.confirm(`Print ${count} of ${total} invoices for ${date}?\n\n${report}`)) return
      }
-     showToast(` Preparing ${verified.length} invoice page(s) for Word...`)
-     await downloadDeliveryInvoiceWordImageFile(`Romas_Donuts_Invoices_11x16.5cm_${date}`, verified)
-     showToast(` Downloaded ${verified.length} verified invoice(s) in one Word file.${held.length ? ' Held for review: ' + held.length + '.' : ''}`)
+     showToast(` Preparing ${count} invoice page(s) for Word...`)
+     await downloadDeliveryInvoiceWordImageFile(`Romas_Donuts_Invoices_11x16.5cm_${date}`, verified, onlinePages)
+     showToast(` Downloaded ${count} verified invoice(s) in one Word file.${held.length ? ' Held for review: ' + held.length + '.' : ''}`)
    } catch (err) {
      showToast(' Could not prepare the invoice batch: ' + (err?.message || err), 'red')
    }
@@ -46864,8 +46875,8 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
  PENDING ORDERS <span style={{ background:'white', color:'#f5a623', borderRadius:'50%', width:'18px', height:'18px', display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:'10px', fontWeight:'bold' }}>{pendingResellerOrders.length}</span>
  </button>
  )}
- {invoiceDayFilter!== 'all' && deliveryInvoices.filter(i=>getInvoiceDeliveryDate(i)===invoiceDayFilter).length > 0 && (
- <button style={{...btnBlack, background:'#1a1a2e', width:'auto', padding:'9px 14px', marginTop:0, fontSize:'12px' }} onClick={()=>printAllDailyInvoices(invoiceDayFilter)}> PRINT ALL RESELLER ({invoiceDayFilter})</button>
+ {invoiceDayFilter!== 'all' && (ONLINE_FORECAST_ENABLED || deliveryInvoices.some(i=>getInvoiceDeliveryDate(i)===invoiceDayFilter)) && (
+ <button style={{...btnBlack, background:'#1a1a2e', width:'auto', padding:'9px 14px', marginTop:0, fontSize:'12px' }} onClick={()=>printAllDailyInvoices(invoiceDayFilter)}> PRINT ALL INVOICES ({invoiceDayFilter})</button>
  )}
  <button style={{...btnYellow, padding:'9px 16px' }} onClick={async ()=>{
  const willOpen = !showCreateInvoice

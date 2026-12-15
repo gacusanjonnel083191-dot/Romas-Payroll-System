@@ -33,7 +33,7 @@ export function retailInvoiceWordBlob(pngPages) {
 
 const canvasPng = canvas => new Promise((resolve,reject) => canvas.toBlob(blob => blob ? blob.arrayBuffer().then(buffer => resolve(new Uint8Array(buffer)),reject) : reject(new Error('Could not render the invoice image.')),'image/png'))
 
-async function retailInvoicePngPage(invoice, order) {
+export async function retailInvoicePngPage(invoice, order) {
   const frame = document.createElement('iframe')
   frame.setAttribute('aria-hidden','true')
   Object.assign(frame.style,{position:'fixed',left:'-20000px',top:'0',width:'100mm',height:'165mm',border:'0',opacity:'0',pointerEvents:'none'})
