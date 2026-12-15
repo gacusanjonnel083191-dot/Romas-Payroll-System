@@ -38740,6 +38740,14 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
    </div>
   </div>
 
+  <form onSubmit={event=>{ event.preventDefault(); setDocumentRecordStatusFilter('all'); setDocumentRecordTypeFilter('all'); setDocumentCenterView('records'); handleTabClick('documents') }} style={{ display:'flex', gap:'8px', flexWrap:'wrap', alignItems:'flex-end', marginTop:'12px', padding:'10px', background:'#f7f9fc', border:'1px solid #e6ebf1', borderRadius:'10px' }}>
+   <label style={{ flex:'1 1 260px', minWidth:0, color:'#1a1a2e', fontSize:'10px', fontWeight:'800' }}>
+    SEARCH DOCUMENTS
+    <input type="search" value={documentRecordSearch} onChange={event=>setDocumentRecordSearch(event.target.value)} placeholder="Document no., employee, type, subject or item" style={{...inputStyle, margin:'5px 0 0' }} />
+   </label>
+   <button type="submit" style={{...btnBlack, width:'auto', padding:'9px 14px', marginTop:0, fontSize:'10px' }}>SEARCH DOCUMENTS</button>
+  </form>
+
   <div style={{ display:'grid', gridTemplateColumns:isMobile?'repeat(3,1fr)':'repeat(3,minmax(150px,220px))', gap:'8px', marginTop:'12px' }}>
    {[
     ['Open documents', ownerOpenDocumentRecords.length, '#4a90d9'],
