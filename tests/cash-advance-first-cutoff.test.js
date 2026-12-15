@@ -18,13 +18,16 @@ test('cash disbursement, payroll rebuild, salary cap and ordered settlement', as
         ca_ledger_id text,request_installments_total int,request_per_payroll_deduction numeric);
       grant select,update on public.cash_advance_requests to authenticated;
       update private.ca_integrity_control set release_hold=false;
-      insert into public.payroll_periods(id,payroll_end,payroll_status) values (1,'2026-11-25','locked');`)
+      insert into public.payroll_periods(id,payroll_end,payroll_status) values (1,'2026-11-25','locked'),(2,'2026-05-25',null);`)
     // Freeze only the clock in the isolated database for the December 15 scenario.
     const migration = read('../supabase/migrations/20261215010000_cash_advance_first_cutoff.sql')
       .replaceAll('statement_timestamp()', "timestamptz '2026-12-15 08:00+08'")
       .replaceAll('issued:=clock_timestamp()', "issued:=timestamptz '2026-12-15 08:00+08'")
     await db.exec(migration)
     await db.exec(migration)
+    const anchorMigration = read('../supabase/migrations/20261215020000_cash_advance_payroll_history_anchor.sql')
+      .replaceAll('statement_timestamp()', "timestamptz '2026-12-15 08:00+08'")
+    await db.exec(anchorMigration)
     await query("select set_config('request.jwt.claim.sub',$1,false)", [employee])
     await query("insert into public.admin_users(id,auth_user_id,role,is_active,full_name) values($1,$1,'owner',true,'Test')",[employee])
     const disburse = async n => (await query('select public.disburse_cash_advance_request($1,5) as ca',[n]))[0].ca
