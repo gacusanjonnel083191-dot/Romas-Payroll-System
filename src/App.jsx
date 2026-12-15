@@ -19743,7 +19743,8 @@ return !['cancelled','canceled','void','voided','deleted'].includes(s)
    : moneyRound(Math.max(0, safeNum(record?.other_deductions ?? record?.adjustmentDeductions, 0) - deductionAdjustmentTotal))
   let cashAdvanceItems = getPayslipCashAdvanceItems(record)
   if (cashAdvanceItems.length === 0 && !isReleasedPayrollRecord(record) && safeNum(record?.cash_advance_deduction ?? record?.cashAdvanceDeduction, 0) > 0) {
-   cashAdvanceItems = buildCashAdvanceDeductionSnapshot(cashAdvanceRowsByEmployee[employeeId] || [], safeNum(record?.cash_advance_deduction ?? record?.cashAdvanceDeduction, 0))
+   const legacyRows = (cashAdvanceRowsByEmployee[employeeId] || []).filter(ca => !ca.first_deduction_end && ca.advance_date <= end && ca.created_at <= record.created_at)
+   cashAdvanceItems = buildCashAdvanceDeductionSnapshot(legacyRows, safeNum(record?.cash_advance_deduction ?? record?.cashAdvanceDeduction, 0))
   }
   return {
    ...record,
@@ -26840,78 +26841,21 @@ This fills the missing legacy From/To audit data and normalizes the saved reques
 
  const installments = Math.max(1, Number(installmentCounts[id] || 1))
  const perPayroll = Math.ceil((totalAmount / installments) * 100) / 100
- const caPayload = {
- employee_id:req.employee_id,
- employee_code:req.employee_code,
- employee_name:req.employee_name,
- advance_date:today,
- amount:totalAmount,
- amount_paid:0,
- balance:totalAmount,
- per_payroll_deduction:perPayroll,
- installments_total:installments,
- installments_remaining:installments,
- source_request_id:id,
- approved_by:currentAdminLabel,
- approved_at:new Date().toISOString(),
- notes:`AUTO-RECORDED FROM CA REQUEST ${id} | FILED ${formatDateTimeForAdmin(getCAFiledDate(req))} | APPROVED BY ${currentAdminLabel} | ${req.reason || ''}`,
- status:'Unpaid'
- }
-
- // Important: create the actual cash advance record first.
- // This prevents a request from becoming approved without a collectible CA ledger record.
- let { data:createdCA, error:insertError } = await supabase.from('cash_advances').insert(caPayload).select().single()
- if (insertError && isMissingCashAdvanceDetailColumnError(insertError)) {
-  const fallbackPayload = {...caPayload}
-  delete fallbackPayload.source_request_id
-  delete fallbackPayload.approved_by
-  delete fallbackPayload.approved_at
-  ;({ data:createdCA, error:insertError } = await supabase.from('cash_advances').insert(fallbackPayload).select().single())
- }
- if (insertError) { showToast('Failed to record cash advance: '+insertError.message,'red'); return }
-
- // Hard safety: a newly approved cash advance must start ACTIVE/UNPAID.
- // It must never be marked Paid until payroll is released or owner manually settles it.
- const { error:normalizeInsertError } = await supabase.from('cash_advances').update({
- amount_paid:0,
- balance:totalAmount,
- per_payroll_deduction:perPayroll,
- installments_total:installments,
- installments_remaining:installments,
- status:'Unpaid'
- }).eq('id', createdCA.id)
- if (normalizeInsertError) {
- await supabase.from('cash_advances').delete().eq('id', createdCA.id)
- showToast('Failed to keep cash advance active: '+normalizeInsertError.message,'red')
- return
- }
-
- const requestApprovePayload = {
-  status:'approved',
-  approved_at:new Date().toISOString(),
-  approved_by:currentAdminLabel,
-  processed_at:new Date().toISOString(),
-  processed_by:currentAdminLabel,
-  ca_ledger_id:createdCA?.id || null,
-  request_installments_total:installments,
-  request_per_payroll_deduction:perPayroll
- }
- let { error:updateError } = await supabase.from('cash_advance_requests').update(requestApprovePayload).eq('id', id)
- if (updateError && isMissingCashAdvanceDetailColumnError(updateError)) {
-  ;({ error:updateError } = await supabase.from('cash_advance_requests').update({ status:'approved' }).eq('id', id))
- }
- if (updateError) {
- // Roll back the ledger record where possible so request and CA ledger do not mismatch.
- if (createdCA?.id) await supabase.from('cash_advances').delete().eq('id', createdCA.id)
- showToast('Failed to approve CA request: '+updateError.message,'red')
- return
- }
-
+ if (!window.confirm(`Confirm that ${php(totalAmount)} is being disbursed to ${req.employee_name}, with ${installments} authorized installment(s)?`)) return
+ const { data:createdCA, error:disburseError } = await supabase.rpc('disburse_cash_advance_request', {
+  p_request:id, p_installments:installments
+ })
+ if (disburseError) { showToast('Disbursement failed: '+disburseError.message,'red'); return }
+ const cutoff = createdCA.first_deduction_end
+ const nextAction = createdCA.stage === 'review'
+  ? 'Use Undo Draft Payroll to reopen, recompute, then send the payslips for renewed employee review.'
+  : createdCA.stage === 'draft' ? 'The saved draft requires updating. Undo and recompute it before employee review.'
+  : 'The first deduction will be calculated when payroll is computed.'
  await logAudit('CA APPROVED AND AUTO-RECORDED',currentAdminLabel,req.employee_name,`${php(totalAmount)} in ${installments} installment(s) | ${php(perPayroll)} per payroll | CA ID: ${createdCA?.id || ''}`)
  await createNotification(req.employee_id, req.employee_name, 'cash_advance', ' Cash Advance Approved', `Your cash advance of ${php(totalAmount)} has been approved and recorded. ${php(perPayroll)} will be automatically deducted per payroll for ${installments} payroll(s).`)
  setCashAdvanceRequests(prev=>prev.filter(r=>r.id!==id))
  loadResolvedCARequests()
- showToast(` CA approved, recorded, and scheduled for payroll deduction: ${php(perPayroll)} ${installments} payroll(s).`)
+ showToast(`Cash advance disbursed. First eligible cutoff ends ${cutoff}. ${nextAction}`)
  } catch(error) {
  console.error('Cash advance review UI recovery:', error)
  showToast('The cash advance was checked, but the screen could not finish updating. Refresh the requests to confirm its saved status.', 'red')
@@ -28304,7 +28248,7 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
  const { data: caRows, error: caError } = await supabase
 .from('cash_advances')
 .select('*')
-.lte('advance_date', end)
+.or(`first_deduction_end.lte.${end},and(first_deduction_end.is.null,advance_date.lte.${end})`)
 .order('employee_name', { ascending:true })
 
  if (caError) throw caError
@@ -28837,7 +28781,17 @@ async function editCashAdvanceDeductionPlan(ca, req = null) {
   setPayrollStart(start)
   setPayrollEnd(end)
   setPayrollResults(results)
-  setPayrollSummary(buildPayrollSummaryFromResults(results))
+  const summary = buildPayrollSummaryFromResults(results)
+  if (!records.some(r => isReleasedPayrollRecord(r) || r.payroll_locked)) {
+   const { data:advances, error:advanceError } = await supabase.from('cash_advances')
+    .select('id,employee_id').lte('first_deduction_end', end).eq('status', 'Unpaid').gt('balance', 0)
+   if (advanceError) throw advanceError
+   const considered = new Set(records.flatMap(r => r.considered_advance_ids || []))
+   if (advances.some(ca => employeeIds.includes(ca.employee_id) && !considered.has(ca.id))) {
+    summary.cashAdvanceNotice = `Cash advances changed for the cutoff ending ${end}. Use Undo Draft Payroll, recompute, and send the updated payslips for employee review.`
+   }
+  }
+  setPayrollSummary(summary)
   setPayrollApproved(results.some(r=>r.payrollApproved || !!r.approvedAt))
   await loadPayrollComparison(start,end,records)
   await inspectPayrollReadiness(start, end, { silent:true })
@@ -31295,6 +31249,7 @@ async function exportPayrollToExcel(records, start, end) {
 
 
 async function computePayroll() {
+ if (!requireOwnerOrPayrollAction('compute payroll')) return
  if (!payrollStart ||!payrollEnd) { showToast('Please select payroll start and end dates.', 'red'); return }
  if (parseLocalDate(payrollEnd) < parseLocalDate(payrollStart)) { showToast('Payroll end date must be after start date.', 'red'); return }
 
@@ -31399,7 +31354,7 @@ async function computePayroll() {
   if (leavesError) throw leavesError
   const leaves = (allLeaves || []).filter(leave => getLeaveOverlapDays(leave, payrollStart, payrollEnd) > 0)
   const holidayGuardPaidLeaves = (allLeaves || []).filter(isPaidLeaveRecord)
-  const { data:cas, error:caError } = await supabase.from('cash_advances').select('*').eq('employee_id', emp.id).lte('advance_date', payrollEnd)
+  const { data:cas, error:caError } = await supabase.from('cash_advances').select('*').eq('employee_id', emp.id).or(`first_deduction_end.lte.${payrollEnd},and(first_deduction_end.is.null,advance_date.lte.${payrollEnd})`)
   if (caError) throw caError
   const { data:allAdjs, error:adjsError } = await supabase.from('payroll_adjustments').select('*').eq('employee_id', emp.id).gte('adjustment_date', payrollStart).lte('adjustment_date', payrollEnd)
   if (adjsError) throw adjsError
@@ -31726,7 +31681,7 @@ async function computePayroll() {
   const automaticUndertimeTrace = Object.entries(automaticUndertimeByDate).map(([date, minutes]) => ({ date, minutes }))
   const payrollCostType = getEmployeePayrollCostType(emp)
   const payrollCostInfo = getPayrollCostTypeInfo(payrollCostType)
-  results.push({ employeeId:emp.id, employeeName:emp.full_name, employeeCode:emp.employee_code, position:emp.position||'', workedDays, absentDays, paidLeaveDays, unpaidLeaveDays, paidLeavePay, workedBasicPay, totalWorkedMinutes, regularPaidMinutes, hourlyRate, basicPay, birthdayPay, overtimePay, overtimeMinutes, nightDiffPay, nightDiffMinutes, holidayPay, holidayEligibilityNotes, adjustmentEarnings:adjEarnings, adjustmentItems:payableAdjustmentBreakdown, totalEarnings, cashAdvanceDeduction:caDeduction, cashAdvanceItems:cashAdvanceBreakdown, deferredCADeduction, requestedCashAdvanceDeduction:rawCADeduction, nonCADeductionOverflow, sssDeduction:sssDeductionRounded, pagibigDeduction:pagibigDeductionRounded, philhealthDeduction:philhealthDeductionRounded, lateDeduction:lateDeductionRounded, undertimeDeduction:undertimeDeductionRounded, adjustmentDeductions:adjDeductionsRounded, absenceDeduction:absenceDeductionRounded, totalDeductions, netPay, lateMinutes:lateMinutesInfo, undertimeMinutes:undertimeMinutesInfo, automaticUndertimeTrace, payrollBasis, monthlySalary, semiMonthlySalary, attendanceRequiredForPay, absenceDeductionApplicable, overtimePayEligible, undertimeDeductionApplicable, payrollCostType, payrollCostLabel:payrollCostInfo.shortLabel || payrollCostInfo.label, bankName:emp.bank_name||'', bankAccount:emp.bank_account_number||'', bankAccountName:emp.bank_account_name||'', mobileNumber:emp.contact_number||'', employeeAcknowledgement:'draft', payrollStatus:'draft' })
+  results.push({ employeeId:emp.id, employeeName:emp.full_name, employeeCode:emp.employee_code, position:emp.position||'', workedDays, absentDays, paidLeaveDays, unpaidLeaveDays, paidLeavePay, workedBasicPay, totalWorkedMinutes, regularPaidMinutes, hourlyRate, basicPay, birthdayPay, overtimePay, overtimeMinutes, nightDiffPay, nightDiffMinutes, holidayPay, holidayEligibilityNotes, adjustmentEarnings:adjEarnings, adjustmentItems:payableAdjustmentBreakdown, totalEarnings, cashAdvanceDeduction:caDeduction, cashAdvanceItems:cashAdvanceBreakdown, consideredAdvanceIds:(cas || []).filter(ca => ca.first_deduction_end && isOutstandingCashAdvance(ca)).map(ca => ca.id), deferredCADeduction, requestedCashAdvanceDeduction:rawCADeduction, nonCADeductionOverflow, sssDeduction:sssDeductionRounded, pagibigDeduction:pagibigDeductionRounded, philhealthDeduction:philhealthDeductionRounded, lateDeduction:lateDeductionRounded, undertimeDeduction:undertimeDeductionRounded, adjustmentDeductions:adjDeductionsRounded, absenceDeduction:absenceDeductionRounded, totalDeductions, netPay, lateMinutes:lateMinutesInfo, undertimeMinutes:undertimeMinutesInfo, automaticUndertimeTrace, payrollBasis, monthlySalary, semiMonthlySalary, attendanceRequiredForPay, absenceDeductionApplicable, overtimePayEligible, undertimeDeductionApplicable, payrollCostType, payrollCostLabel:payrollCostInfo.shortLabel || payrollCostInfo.label, bankName:emp.bank_name||'', bankAccount:emp.bank_account_number||'', bankAccountName:emp.bank_account_name||'', mobileNumber:emp.contact_number||'', employeeAcknowledgement:'draft', payrollStatus:'draft' })
  } // end for emp
 
  const payrollPayload = results.map((pay, idx) => ({
@@ -31759,6 +31714,7 @@ async function computePayroll() {
   undertime_deduction:moneyRound(pay.undertimeDeduction||0),
   cash_advance_deduction:moneyRound(pay.cashAdvanceDeduction),
   cash_advance_breakdown:pay.cashAdvanceItems || [],
+  considered_advance_ids:pay.consideredAdvanceIds,
   requested_cash_advance_deduction:moneyRound(pay.requestedCashAdvanceDeduction||0),
   deferred_cash_advance_deduction:moneyRound(pay.deferredCADeduction||0),
   non_ca_deduction_overflow:moneyRound(pay.nonCADeductionOverflow||0),
@@ -31784,6 +31740,7 @@ async function computePayroll() {
  if (payrollPayload.length > 0) {
   let insertError = await insertPayrollRows(payrollPayload)
   if (insertError && (isMissingPayrollCostColumnError(insertError) || isMissingPayrollWorkflowColumnError(insertError))) {
+   if (payrollPayload.some(row => row.considered_advance_ids.length)) throw insertError
    const fallbackPayload = payrollPayload.map(row => {
     const {
      payroll_cost_type, payroll_cost_label, payroll_status, adjustment_breakdown, cash_advance_breakdown, absence_deduction,
@@ -40493,6 +40450,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  {activeTab==='payroll' && (
  <div>
  <h2 style={h2s}>Payroll Computation</h2>
+ {payrollSummary?.cashAdvanceNotice && <p role="alert" style={{color:"#a51d27"}}>{payrollSummary.cashAdvanceNotice}</p>}
  <div style={{ background:'#fff8dc', border:'1px solid #f5c518', borderRadius:'10px', padding:'12px', marginBottom:'15px', fontSize:'13px', color:'#666' }}>
  <strong style={{ color:'#ca1b1b' }}>Rules:</strong> Cutoffs: 26th–10th next month and 11th–25th same month. Daily-rate basic pay = completed workdays × daily rate. Birthday pay = no work, no pay. OT is paid only when approved. UT is automatically deducted from valid attendance whenever paid work is below 8 hours. Night differential excludes break time inside 10PM-6AM. Workflow: Compute Draft → Send Payslips for Review → Release Payroll.
  </div>
@@ -41632,7 +41590,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
   <p style={{ color:'#888', fontSize:'12px', marginBottom:'10px' }}>The employee will be deducted {php(perPayroll)} per payroll cutoff for {deductionCount} payroll cutoff(s), unless owner edits the CA ledger later.</p>
  </> : <p style={{ color:'#315b85', fontSize:'12px', marginBottom:'10px' }}>The Owner will set the payroll deduction schedule during approval.</p>}
  {isOwnerRole && <div style={{ display:'flex', gap:'8px', flexWrap:'wrap' }}>
- <button style={{...btnGreen, width:'auto', padding:'8px 14px', marginTop:0, opacity:caApprovalProcessing?0.6:1 }} disabled={caApprovalProcessing} onClick={()=>updateCashAdvanceStatus(req.id,'approved')}>{caApprovalProcessing?' Processing...':' APPROVE & CREATE CA LEDGER'}</button>
+ <button style={{...btnGreen, width:'auto', padding:'8px 14px', marginTop:0, opacity:caApprovalProcessing?0.6:1 }} disabled={caApprovalProcessing} onClick={()=>updateCashAdvanceStatus(req.id,'approved')}>{caApprovalProcessing?' Processing...':' APPROVE & CONFIRM DISBURSEMENT'}</button>
  <button style={{...btnRed, width:'auto', padding:'8px 14px', marginTop:0 }} onClick={(e)=>{ e.stopPropagation(); setShowCADisapproveBox(p=>({...p,[req.id]:!p[req.id]})) }}> DISAPPROVE</button>
  </div>}
  {isOwnerRole && showCADisapproveBox[req.id] && (
