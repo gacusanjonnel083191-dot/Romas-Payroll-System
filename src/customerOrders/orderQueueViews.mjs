@@ -59,3 +59,32 @@ export function finalStatusEvent(order) {
   return events.find(event => event.new_status === order.status && event.old_status !== event.new_status)
     || events.find(event => event.new_status === order.status) || null
 }
+
+export const COMPLETED_PAYMENT_VIEWS = [
+  {id:'all',label:'All'}, {id:'paid',label:'Paid'}, {id:'unpaid',label:'Unpaid'}, {id:'refunded',label:'Refunded'},
+]
+export const PAID_METHOD_VIEWS = [
+  {id:'all',label:'All paid'}, {id:'cash',label:'Cash'}, {id:'gcash',label:'GCash'}, {id:'other',label:'Other / unknown'},
+]
+export function orderPaymentMethod(order) {
+  return String(order?.receipt?.payment_method || order?.payment_method || '').trim()
+}
+export function paidMethodGroup(order) {
+  const method=orderPaymentMethod(order).toLowerCase()
+  return method==='cash'||method==='gcash'?method:'other'
+}
+export function completedOrderMatches(order, payment='all', method='all') {
+  if (order?.status!=='completed') return false
+  if (payment==='all') return true
+  if (order.payment_status!==payment) return false
+  return payment!=='paid'||method==='all'||paidMethodGroup(order)===method
+}
+export function handoffAction(order, now=Date.now()) {
+  if (!['accepted','preparing','ready','out_for_delivery'].includes(order?.status) ||
+    !['paid','unpaid'].includes(order.payment_status) ||
+    !Number.isFinite(Date.parse(order.scheduled_at)) ||
+    Date.parse(order.scheduled_at)>=Date.parse(nextManilaDayStart(now))) return ''
+  if (order.fulfillment_type==='delivery') return 'Mark as Delivered'
+  if (order.fulfillment_type==='pickup' && order.status!=='out_for_delivery') return 'Mark as Picked Up'
+  return ''
+}

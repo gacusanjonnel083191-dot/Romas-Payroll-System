@@ -1,3 +1,4 @@
+import {orderPaymentMethods} from './handoff-payments.mjs'
 import {prepareReview} from './event-review.mjs'
 import {eventOrderLines} from './event-order-bridge.mjs'
 import {consumeRateLimit, normalizePhoneForLimit} from './rate-limit.mjs'
@@ -86,7 +87,7 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
  }
  if(action==='event-staff-list'){
   const [{data,error},origins]=await Promise.all([
-   admin.from(TABLE).select('id,customer_name,occasion,event_date,event_time,package_id,guest_count,status,reviewed_at,created_at,customer_order_id,linked_order:customer_orders!event_preorders_customer_order_id_fkey(status,scheduled_at)').order('created_at',{ascending:false}).limit(75),
+   admin.from(TABLE).select('id,customer_name,occasion,event_date,event_time,package_id,guest_count,status,reviewed_at,created_at,customer_order_id,linked_order:customer_orders!event_preorders_customer_order_id_fkey(id,status,scheduled_at,fulfillment_type,payment_status,total)').order('created_at',{ascending:false}).limit(75),
    admin.from('customer_pickup_locations').select('name').eq('is_active',true).not('latitude','is',null).not('longitude','is',null).order('name'),
   ])
   if(error||origins.error)return fail(503,'Could not load event requests.')
@@ -99,7 +100,8 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
   if(audit.error)return fail(503,'Could not load event closure statuses.')
   const closed=new Map()
   for(const entry of audit.data||[])if(!closed.has(entry.preorder_id))closed.set(entry.preorder_id,entry.action)
-  return ok({orders:rows.map(row=>({...row,closed_action:closed.get(row.id)||null})),origins:origins.data||[]})
+  const methods=await orderPaymentMethods(admin,rows.map(row=>row.linked_order))
+  return ok({orders:rows.map(row=>({...row,closed_action:closed.get(row.id)||null,linked_order:row.linked_order?{...row.linked_order,payment_method:methods.get(row.linked_order.id)||null}:null})),origins:origins.data||[],canHandoff:staff.accessLevel==='full'})
  }
  const id=String(body.orderId||'')
  if(!UUID.test(id))return fail(422,'Choose an event request.')

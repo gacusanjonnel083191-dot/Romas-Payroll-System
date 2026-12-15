@@ -23,3 +23,9 @@
 .staff-app .staff-invoice-dialog-header button { padding:6px 10px; font-size:12px; }
 .staff-app .staff-invoice-dialog iframe { display:block; width:100%; height:min(650px,calc(90vh - 110px)); border:1px solid #eee0d4; background:#fff; }
 .staff-app .staff-invoice-dialog-header button { background:#a71919; color:#fff; border:1px solid #a71919; border-radius:8px; cursor:pointer; }
+.staff-app .staff-order-card .staff-order-card-actions>button.staff-handoff-button { background:#8d171d; color:white; border-color:#8d171d; min-height:42px; }
+.staff-app .staff-order-card .staff-order-card-actions>button.staff-handoff-button:hover:not(:disabled) { background:#681019; }
+.completed-payment-filters { display:grid; gap:6px; margin:0 0 .75rem; }
+.completed-payment-filters [role="group"] { display:flex; gap:6px; flex-wrap:wrap; }
+.completed-payment-filters button { min-height:40px; padding:5px 12px; border:1px solid #d7bdac; border-radius:8px; background:#fff9f2; color:#461414; font-weight:700; }
+.completed-payment-filters button[aria-pressed="true"] { background:#8d171d; border-color:#8d171d; color:white; }

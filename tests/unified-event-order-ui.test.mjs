@@ -49,10 +49,10 @@ test('event uses the actual regular Accept, Cancel, payment and refund controls 
   const b=JSON.parse(options.body);calls.push(b)
   if(b.action==='staff-phone-confirm')order={...order,phone_verified_at:new Date().toISOString()}
   if(b.action==='staff-status')order={...order,status:b.status}
-  if(b.action==='staff-pay')order={...order,payment_status:'paid'}
+  if(b.action==='staff-pay')order={...order,payment_status:'paid',receipt:{sale_id:'sale-1',payment_method:'Cash',amount:1547}}
   if(b.action==='staff-refund')order={...order,payment_status:'refunded',status:'cancelled'}
   const result=b.action==='staff-list'?{orders:[{...order}],orderCounts:{},accessLevel:'full',retailInvoices:[],orderingControl:{enabled:true},deliveryOrigins:[]}
-   :b.action==='staff-get'?{order:{...order}}:{}
+   :b.action==='staff-get'?{order:{...order}}:b.action==='staff-pay'?{saleId:'sale-1'}:{}
   return {ok:true,json:async()=>({ok:true,...result})}
  }
  const client={auth:{getSession:async()=>({data:{session:{access_token:'local-test-only'}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}}
@@ -301,4 +301,43 @@ test('chat inbox identifies matching invoices and explicitly labels requests wit
   fireEvent.click(screen.getByRole('button',{name:'Close'}))
   assert.deepEqual(opened,[invoice,noInvoice,'close'])
  }finally{view.unmount()}
+})
+
+test('Ongoing quick pickup and delivery move to Completed without posting payment',async()=>{
+ const Queue=await component('src/customerOrders/StaffOrderQueue.jsx')
+ const originalFetch=globalThis.fetch,originalConfirm=window.confirm,requests=[]
+ let orders=[
+  {id:'A',customer_name:'Unpaid pickup',order_code:'RD-A',status:'accepted',payment_status:'unpaid',fulfillment_type:'pickup',scheduled_at:'2026-01-01T09:00:00+08:00',total:600},
+  {id:'B',customer_name:'Paid delivery',order_code:'RD-B',status:'preparing',payment_status:'paid',fulfillment_type:'delivery',scheduled_at:'2026-01-01T10:00:00+08:00',delivery_quoted_at:'2026-01-01',total:650},
+ ]
+ const invoices=orders.map(order=>({id:'invoice-'+order.id,order_id:order.id,invoice_number:'RI-'+order.id,status:'active'}))
+ window.confirm=()=>true
+ globalThis.fetch=async(_url,options)=>{
+  const req=JSON.parse(options.body);requests.push(req)
+  const current=orders.find(row=>row.id===req.orderId)
+  let response={ok:true}
+  if(req.action==='staff-list')response={ok:true,orders,accessLevel:'full',retailInvoices:invoices}
+  if(req.action==='staff-handoff'){
+   assert.equal(req.expectedStatus,current.status)
+   orders=orders.map(row=>row.id===req.orderId?{...row,status:'completed',payment_method:row.payment_status==='paid'?'GCash':null}:row)
+  }
+  if(req.action==='staff-get')response={ok:true,order:{...current,receipt:current.payment_status==='paid'?{payment_method:'GCash'}:null,items:[],messages:[]}}
+  return {ok:true,json:async()=>response}
+ }
+ const client={auth:{getSession:async()=>({data:{session:{access_token:'fake'}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}}
+ render(React.createElement(Queue,{client,serviceUrl:'http://localhost',publishableKey:'fake',embedded:true,orderKind:'regular'}))
+ try{
+  await waitFor(()=>assert.match(screen.getByRole('button',{name:/^Ongoing/}).textContent,/2/))
+  fireEvent.click(screen.getByRole('button',{name:/^Ongoing/}))
+  fireEvent.click(screen.getByRole('button',{name:'Mark as Picked Up'}))
+  await waitFor(()=>assert.ok(screen.getByRole('button',{name:'Record Payment'})))
+  assert.equal(screen.getByRole('button',{name:'Unpaid',exact:true}).getAttribute('aria-pressed'),'true')
+  fireEvent.click(screen.getByRole('button',{name:/^Ongoing/}))
+  fireEvent.click(screen.getByRole('button',{name:'Mark as Delivered'}))
+  await waitFor(()=>assert.equal(screen.getByRole('button',{name:'GCash',exact:true}).getAttribute('aria-pressed'),'true'))
+  assert.ok(screen.getByText('Paid delivery'))
+  assert.equal(screen.queryByText('Unpaid pickup'),null)
+  assert.equal(requests.some(r=>r.action==='staff-pay'),false)
+  assert.equal(requests.filter(r=>r.action==='staff-handoff').length,2)
+ }finally{cleanup();window.confirm=originalConfirm;globalThis.fetch=originalFetch}
 })

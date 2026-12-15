@@ -1,3 +1,4 @@
+import {orderPaymentMethods} from './handoff-payments.mjs'
 import {createClient} from 'npm:@supabase/supabase-js@2.105.4'
 import {CHRISTMAS_PARTY_END, christmasPartyPrice, christmasPartyPriceChanged, isChristmasPartyItem} from './christmas-party-pricing.mjs'
 import catalog from './catalog.json' with {type:'json'}
@@ -307,7 +308,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     return error ? reply(503, {ok:false, message:'Message could not be saved.'}) : reply(200, {ok:true})
   }
 
-  if (!['staff-list','staff-retail-invoices','staff-get','staff-team-note','staff-status','staff-phone-confirm','staff-message','staff-pay','staff-refund','staff-forecast','staff-ordering-set','staff-delivery-route','staff-delivery-quote','staff-invoice-review','staff-chat-badge','staff-chat-read'].includes(action)) return reply(400, {ok:false, message:'Unknown action.'})
+  if (!['staff-list','staff-retail-invoices','staff-get','staff-team-note','staff-status','staff-handoff','staff-phone-confirm','staff-message','staff-pay','staff-refund','staff-forecast','staff-ordering-set','staff-delivery-route','staff-delivery-quote','staff-invoice-review','staff-chat-badge','staff-chat-read'].includes(action)) return reply(400, {ok:false, message:'Unknown action.'})
   const staff = await staffIdentity(admin, request)
   if (!staff) return reply(403, {ok:false, message:'Authorized ordering staff only.'})
   if (!canPerformStaffAction(staff.accessLevel, action)) {
@@ -445,9 +446,10 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     orderCounts.voided = orderCounts.cancelled + orderCounts.declined
     const orders = groupResults.flatMap(({result}) => result.data || [])
       .sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at))
-    return unavailable || !control || eventsError || originsError || removalsError || retailInvoicesError
-      ? reply(503, {ok:false, message:'Order queue or ordering status is unavailable.'})
-      : reply(200, {ok:true, orders, orderCounts, accessLevel:staff.accessLevel,
+    if (unavailable || !control || eventsError || originsError || removalsError || retailInvoicesError)
+      return reply(503, {ok:false, message:'Order queue or ordering status is unavailable.'})
+    const methods = await orderPaymentMethods(admin,orders)
+    return reply(200, {ok:true, orders:orders.map(order=>({...order,payment_method:methods.get(order.id)||null})), orderCounts, accessLevel:staff.accessLevel,
         orderingControl:control, orderingEvents:events || [], deliveryOrigins:origins || [],
         canReviewRetailInvoices:staff.isOwner && staff.accessLevel === 'full',
         pendingRetailInvoiceRemovals:invoiceRemovals || [],
@@ -544,6 +546,18 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     return error || data !== true
       ? reply(409, {ok:false, message:'Delivery quote was not saved. Refresh the order and check its status.'})
       : reply(200, {ok:true})
+  }
+  if (action === 'staff-handoff') {
+    const expected = cleanText(body.expectedStatus,40)
+    const fulfillment = cleanText(body.fulfillmentType,20)
+    if (!['accepted','preparing','ready','out_for_delivery'].includes(expected) || !['pickup','delivery'].includes(fulfillment))
+      return reply(422,{ok:false,message:'Refresh and confirm the correct order handoff.'})
+    const {data,error} = await admin.rpc('customer_finish_staff_handoff',{
+      p_order_id:orderId,p_expected_status:expected,p_expected_fulfillment:fulfillment,p_actor_admin_user_id:staff.id,
+    })
+    return error || data !== true
+      ? reply(409,{ok:false,message:'Handoff could not be confirmed. Refresh the order before trying again.'})
+      : reply(200,{ok:true})
   }
   if (action === 'staff-status') {
     const expected = cleanText(body.expectedStatus, 40)
