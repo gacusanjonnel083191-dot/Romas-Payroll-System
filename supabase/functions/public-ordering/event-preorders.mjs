@@ -1,3 +1,4 @@
+import {isClosedFulfillmentDate, CHRISTMAS_CLOSURE_MESSAGE} from './fulfillment-closure.mjs'
 import {orderPaymentMethods} from './handoff-payments.mjs'
 import {prepareReview} from './event-review.mjs'
 import {eventOrderLines} from './event-order-bridge.mjs'
@@ -32,6 +33,7 @@ export async function handleEventPreorders({admin,request,body,reply,rateSecret,
  if (!enabled) return fail(503,'Event pre-orders are not open yet.')
  if(action==='event-submit'){
   if(!siteKey||!secretKey)return fail(503,'Event request verification is not configured.')
+  if(isClosedFulfillmentDate(cleanText(body.date,10)))return fail(422,CHRISTMAS_CLOSURE_MESSAGE)
   const bad=await limit('submit-ip',ip,8,3600);if(bad)return bad
   const requestKey=String(body.requestId||''),token=String(body.accessToken||'')
   if(!eventCredentialsAreValid(requestKey,token))return fail(422,'Refresh the form and try again.')

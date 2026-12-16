@@ -1,3 +1,4 @@
+import {isClosedFulfillmentDate, CHRISTMAS_CLOSURE_MESSAGE} from './fulfillment-closure.mjs'
 import {orderPaymentMethods} from './handoff-payments.mjs'
 import {createClient} from 'npm:@supabase/supabase-js@2.105.4'
 import {CHRISTMAS_PARTY_END, christmasPartyPrice, christmasPartyPriceChanged, isChristmasPartyItem} from './christmas-party-pricing.mjs'
@@ -222,6 +223,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     })))
     if (!name || !validPhone(phone) || !priced) return reply(422, {ok:false, message:'Check the customer and order items.'})
     if (christmasPartyPriceChanged(body.items, priced.lines)) return reply(409, {ok:false, message:'Christmas box prices changed. Review the new total before sending your order again.'})
+    if (isClosedFulfillmentDate(body.date)) return reply(422, {ok:false, message:CHRISTMAS_CLOSURE_MESSAGE})
     if (isSundayPreorderTooLate(body.date)) return reply(422, {ok:false, message:'Sunday pickup and delivery orders close Friday at 4:00 PM Philippine time. Please choose another date or message Roma’s Donuts about Sunday availability.'})
     if (!isOrderDateAllowed(body.date)) return reply(422, {ok:false, message:'Same-day orders are unavailable. Order by 5:00 PM Philippine time for next-day pickup or delivery, or choose a later date.'})
     const forwardedIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || ''

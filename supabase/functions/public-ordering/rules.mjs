@@ -1,3 +1,5 @@
+import {isClosedFulfillmentDate} from './fulfillment-closure.mjs';
+
 export const DELIVERY_COVERAGE = ['Binmaley', 'Calasiao', 'Dagupan City', 'Mangaldan', 'Santa Barbara'];
 
 // Confirmed customer pickup hours, in Asia/Manila. Sunday is 0.
@@ -34,7 +36,7 @@ export function isSundayPreorderTooLate(date, now = new Date()) {
 
 export function isOrderDateAllowed(date, now = new Date()) {
   return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
-    && date >= earliestOrderDate(now) && !isSundayPreorderTooLate(date, now);
+    && !isClosedFulfillmentDate(date) && date >= earliestOrderDate(now) && !isSundayPreorderTooLate(date, now);
 }
 
 export function validateSchedule(date, time, now = new Date()) {

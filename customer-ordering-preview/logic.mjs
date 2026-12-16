@@ -1,3 +1,5 @@
+import {isClosedFulfillmentDate} from '../supabase/functions/public-ordering/fulfillment-closure.mjs';
+
 export const PH_TZ = 'Asia/Manila';
 export const COVERAGE = ['Binmaley', 'Calasiao', 'Dagupan City', 'Mangaldan', 'Santa Barbara'];
 export const BRANCH_NAMES = ['Dagupan City', 'Santa Barbara', 'Binmaley', 'Mangaldan', 'Calasiao', 'San Carlos'];
@@ -30,17 +32,18 @@ export function isSundayPreorderTooLate(date, now = new Date()) {
 }
 
 export function firstFulfillmentDate(now = new Date()) {
-  const earliest = earliestOrderDate(now);
-  return isSundayPreorderTooLate(earliest, now)
-    ? phDate(new Date(Date.parse(`${earliest}T12:00:00+08:00`) + 86_400_000))
-    : earliest;
+  let date = earliestOrderDate(now);
+  while (isClosedFulfillmentDate(date) || isSundayPreorderTooLate(date, now)) {
+    date = phDate(new Date(Date.parse(`${date}T12:00:00+08:00`) + 86_400_000));
+  }
+  return date;
 }
 
 const PREVIEW_HOURS = {days:[0,1,2,3,4,5,6], open:'08:00', close:'17:00'};
 export const DELIVERY_HOURS = {days:[0,1,2,3,4,5,6], open:'08:00', close:'20:00'};
 
 export function availableSlots(date, now = new Date(), hours = PREVIEW_HOURS) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < earliestOrderDate(now) || isSundayPreorderTooLate(date, now)) return [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isClosedFulfillmentDate(date) || date < earliestOrderDate(now) || isSundayPreorderTooLate(date, now)) return [];
   if (!hours || !Array.isArray(hours.days)) return [];
   const weekday = new Date(`${date}T12:00:00+08:00`).getUTCDay();
   if (!hours.days.includes(weekday)) return [];
