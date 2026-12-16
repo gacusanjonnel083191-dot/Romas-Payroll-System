@@ -5,7 +5,7 @@ import {PRODUCTS, findProduct, catalogCards} from './catalog.mjs?v=small-box-pri
 import {LIVE_ORDERING, liveCall, newOrderCredential, normalizeLiveOrder} from './live-client.mjs';
 import {customerPaymentReceiptHtml, customerRefundReceiptHtml} from './customer-receipt.mjs';
 import {customerRetailInvoiceHtml} from './customer-invoice.mjs';
-import {customerOrderAmounts, customerStatusLabel} from './customer-order-display.mjs';
+import {customerOrderAmounts, customerStatusLabel, isConfirmedCustomerOrder} from './customer-order-display.mjs';
 import {eventLinkCredential, mountEventPreorders} from './event-preorder-ui.mjs';
 import {DELIVERY_MAP_CENTERS as DEMO_CENTERS, mountDeliveryPinMap} from './delivery-pin-map.mjs';
 const EVENT_PREORDERS_UI=import.meta.env.VITE_EVENT_PREORDERS_ENABLED==='true';
@@ -40,6 +40,11 @@ let liveDeliveryCoverage = COVERAGE;
 let liveAddressSearchAvailable = false;
 let liveConfigError = '';
 let liveSubmitting = false;
+const ORDER_STATUS_CHECK_MS = 90_000;
+const MAX_ORDER_STATUS_CHECKS = 10;
+let orderStatusChecks = 0;
+let lastOrderStatusCheckAt = 0;
+let liveOrderRefreshId = 0;
 let turnstileSiteKey = '';
 let turnstileWidgetId = null;
 let turnstileToken = '';
@@ -78,8 +83,19 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;'
 const formatDate = value => value ? new Intl.DateTimeFormat('en-PH',{timeZone:PH_TZ,year:'numeric',month:'short',day:'numeric'}).format(new Date(`${value}T12:00:00+08:00`)) : '';
 const formatTime = value => value ? new Intl.DateTimeFormat('en-PH',{hour:'numeric',minute:'2-digit',hour12:true,timeZone:PH_TZ}).format(new Date(`2026-01-01T${value}:00+08:00`)) : '';
 function save(){ if(!LIVE_ORDERING)localStorage.setItem(KEY,JSON.stringify(db)); }
+// Separate from the app render so assistive technology can hear new confirmations.
+const orderAnnouncement = document.createElement('div');
+orderAnnouncement.className = 'order-announcement';
+orderAnnouncement.setAttribute('role','status');
+document.body.appendChild(orderAnnouncement);
+let orderAnnouncementTimer;
+function announceOrderConfirmation(message){
+  orderAnnouncement.textContent=message;
+  clearTimeout(orderAnnouncementTimer);
+  orderAnnouncementTimer=setTimeout(()=>{orderAnnouncement.textContent='';},7000);
+}
 function notify(message){ document.querySelector('.toast')?.remove(); const el=document.createElement('div');el.className='toast';el.textContent=message;document.body.appendChild(el);clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.remove(),3500); }
-function nav(to){ shopDialog=null;dialogOpener=null; if(to!=='events'&&eventCredential){eventCredential=null;history.replaceState(null,'',location.pathname+location.search);} page=to; error=''; window.scrollTo({top:0,behavior:'smooth'}); render(); if(LIVE_ORDERING&&to==='orders')void refreshLiveOrders(); if(LIVE_ORDERING&&to==='checkout')void refreshLiveConfig(); }
+function nav(to){ shopDialog=null;dialogOpener=null; if(to!=='events'&&eventCredential){eventCredential=null;history.replaceState(null,'',location.pathname+location.search);} page=to; error=''; window.scrollTo({top:0,behavior:'smooth'}); render(); if(LIVE_ORDERING&&to==='orders')void refreshLiveOrders({restartWatch:true}); if(LIVE_ORDERING&&to==='checkout')void refreshLiveConfig(); }
 function cartCount(){ return Object.values(cart).reduce((a,b)=>a+b,0); }
 function subtotal(){ return cartSubtotal(PRODUCTS,cart); }
 function currentBranch(){ return db.settings.branches[draft.branch]; }
@@ -224,10 +240,17 @@ function customerOrderDetail(order){
     : ['cancelled','declined'].includes(order.status)
       ? '<div class="receipt-action"><strong>No payment due</strong><p class="hint">This request is closed and no payment was recorded.</p></div>'
       : '<div class="receipt-action"><strong>Payment after confirmation</strong><p class="hint">Roma’s team will confirm your order. A payment receipt becomes available after full payment is recorded.</p></div>' : '';
-  return orderDetail(order,'customer')
+  const confirmation=LIVE_ORDERING
+    ? isConfirmedCustomerOrder(order.status)
+      ? '<aside class="order-confirmation"><strong>Your order is confirmed!</strong><div>Roma’s Donuts accepted your order. See your schedule and payment status below.</div></aside>'
+      : order.status==='pending_confirmation'
+        ? '<aside class="order-confirmation pending"><strong>Waiting for confirmation</strong><div>Check My Orders on this browser for updates. No text message is sent.</div></aside>'
+        : ''
+    : '';
+  return confirmation + orderDetail(order,'customer')
     .replace('<h3 style="margin-top:24px">Order chat</h3>', `${invoice}${payment}<h3 style="margin-top:24px">Order chat</h3>`);
 }
-function renderOrders(){const orders=[...db.orders].reverse();const selected=db.orders.find(o=>o.id===selectedId)||orders[0];return `<main class="shell"><div class="page-head"><h1>My orders</h1><p>Follow your request and talk with Roma's team.</p></div><div class="order-grid"><div class="order-list">${orders.length?orders.map(orderTile).join(''):'<div class="empty">No orders yet. Your first sweet moment is waiting.</div>'}<button class="btn btn-primary" data-nav="shop">+ Start a new order</button></div>${selected?customerOrderDetail(selected):''}</div></main>`;}
+function renderOrders(){const orders=[...db.orders].reverse();const selected=db.orders.find(o=>o.id===selectedId)||orders[0];return `<main class="shell"><div class="page-head"><h1>My orders</h1><p>Follow your request and talk with Roma's team.</p>${LIVE_ORDERING&&liveReceipts.length?'<button class="btn" data-refresh-order-status>Check order status</button>':''}</div><div class="order-grid"><div class="order-list">${orders.length?orders.map(orderTile).join(''):'<div class="empty">No orders yet. Your first sweet moment is waiting.</div>'}<button class="btn btn-primary" data-nav="shop">+ Start a new order</button></div>${selected?`<div class="customer-order-column">${customerOrderDetail(selected)}</div>`:''}</div></main>`;}
 function renderStaff(){const counts={pending:db.orders.filter(o=>o.status==='pending_confirmation').length,scheduled:db.orders.filter(o=>['accepted','preparing'].includes(o.status)).length,activeChat:db.orders.filter(o=>o.messages.at(-1)?.from==='customer').length,today:db.orders.filter(o=>o.date===phDate()).length};const selected=db.orders.find(o=>o.id===selectedId)||db.orders.at(-1);return `<main class="shell"><div class="page-head"><span class="pill">STAFF PREVIEW</span><h1>Order command center</h1><p>Review requests, manage preparation and reply to customers. This dashboard is a browser-only demo.</p></div><div class="metric-grid"><div class="metric"><strong>${counts.pending}</strong><span>Need confirmation</span></div><div class="metric"><strong>${counts.scheduled}</strong><span>Accepted / preparing</span></div><div class="metric"><strong>${counts.today}</strong><span>Scheduled today</span></div><div class="metric"><strong>${counts.activeChat}</strong><span>Customer replies to review</span></div></div><div class="staff-layout"><div class="staff-sidebar"><button data-staff="orders" class="${staffView==='orders'?'active':''}">▤ &nbsp; Order queue</button><button data-staff="selected" class="${staffView==='selected'?'active':''}">◉ &nbsp; Selected order</button><button data-staff="settings" class="${staffView==='settings'?'active':''}">⚙ &nbsp; Delivery settings</button><div class="quote-box">Live integration will place accepted customer orders into production planning and completed paid orders into sales once. It is not connected in this preview.</div></div><div>${staffView==='orders'?`<div class="panel"><h3>Customer requests</h3><div class="table-wrap"><table class="orders-table"><thead><tr><th>Order</th><th>Customer</th><th>Date & time</th><th>Branch</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${[...db.orders].reverse().map(o=>`<tr><td><strong>${esc(o.id)}</strong>${o.sample?'<br><small>Sample</small>':''}</td><td>${esc(o.name)}</td><td>${formatDate(o.date)}<br>${formatTime(o.time)}</td><td>${esc(o.branch)}</td><td>${money(o.total)}</td><td><span class="status ${o.status}">${esc(o.status.replaceAll('_',' '))}</span></td><td><button data-open-staff="${esc(o.id)}">Open →</button></td></tr>`).join('')}</tbody></table></div></div>`:staffView==='settings'?settingsPanel():selected?`<div class="panel"><div class="field"><label for="status-update">Update status</label><select id="status-update" data-status="${esc(selected.id)}">${['pending_confirmation','accepted','preparing','ready','out_for_delivery','completed','declined','cancelled'].map(s=>`<option value="${s}" ${selected.status===s?'selected':''}>${s.replaceAll('_',' ')}</option>`).join('')}</select></div><p class="hint">Status changes in this preview are stored only in your browser.</p></div>${orderDetail(selected,'staff')}`:'<div class="empty">Choose an order.</div>'}</div></div></main>`;}
 function settingsPanel(){const s=db.settings;return `<div class="panel"><h3>Delivery fee preview</h3><p class="hint">The default approved rate is ₱80 for the first 3 km plus ₱10 per additional started km. The values below can be adjusted for this local preview. Exact branch pins and road routing are still needed before live use.</p><form id="settings-form"><div class="field-grid"><div class="field"><label>Minimum fee (₱)</label><input type="number" name="minimumFee" min="0" step="0.01" value="${s.minimumFee}" required></div><div class="field"><label>Additional per started km (₱)</label><input type="number" name="perKm" min="0" step="0.01" value="${s.perKm}" required></div><div class="field"><label>Included kilometers</label><input type="number" name="includedKm" min="0" step="0.1" value="${s.includedKm}" required></div></div><h3>Branch pins</h3><p class="hint">Current positions are approximate municipality centers, not real shop coordinates.</p>${BRANCH_NAMES.map(name=>`<div class="settings-branch"><strong>${name}</strong><input type="number" step="any" name="lat:${name}" aria-label="${name} latitude" value="${s.branches[name].lat}"><input type="number" step="any" name="lng:${name}" aria-label="${name} longitude" value="${s.branches[name].lng}"></div>`).join('')}<button class="btn btn-primary" type="submit">Save preview settings</button></form></div>`;}
 function loadTurnstile(){
@@ -326,13 +349,45 @@ async function refreshLiveConfig(){
   }catch(failure){liveConfigError=failure.message;livePickupLocations=[];liveOrderingEnabled=false;liveDeliveryAvailable=false;liveAddressSearchAvailable=false;turnstileSiteKey='';draft.branch='';draft.type='pickup';}
   render();
 }
-async function refreshLiveOrders(){
-  const results=await Promise.allSettled(liveReceipts.map(receipt=>liveCall('customer-get',receipt)));
-  db.orders=results.filter(result=>result.status==='fulfilled').map(result=>normalizeLiveOrder(result.value.order));
+function hasCustomerChatDraft(){
+  return [...app.querySelectorAll('[data-chat] [name="message"]')]
+    .some(field=>field===document.activeElement || field.value.trim());
+}
+async function refreshLiveOrders({onlyPending=false,restartWatch=false}={}){
+  const requestId=++liveOrderRefreshId;
+  if(restartWatch)orderStatusChecks=0;
+  lastOrderStatusCheckAt=Date.now();
+  const pending=new Set(db.orders.filter(order=>order.status==='pending_confirmation').map(order=>order.orderCode));
+  const receipts=onlyPending?liveReceipts.filter(receipt=>pending.has(receipt.orderCode)):[...liveReceipts];
+  const results=await Promise.allSettled(receipts.map(receipt=>liveCall('customer-get',receipt).then(result=>normalizeLiveOrder(result.order))));
+  if(requestId!==liveOrderRefreshId || (onlyPending&&(page!=='orders'||document.hidden||hasCustomerChatDraft())))return;
+  const updates=results.filter(result=>result.status==='fulfilled').map(result=>result.value);
+  const confirmed=updates.filter(order=>pending.has(order.orderCode)&&isConfirmedCustomerOrder(order.status));
+  if(onlyPending){
+    // Never clear previous orders or disrupt chat on a background refresh.
+    if(!updates.some(order=>order.status!=='pending_confirmation'))return;
+    const updatedByCode=new Map(updates.map(order=>[order.orderCode,order]));
+    db.orders=db.orders.map(order=>updatedByCode.get(order.orderCode)||order);
+  }else{
+    const lookup=new Map(updates.map(order=>[order.orderCode,order]));
+    const previous=new Map(db.orders.map(order=>[order.orderCode,order]));
+    db.orders=receipts.map(receipt=>lookup.get(receipt.orderCode)||previous.get(receipt.orderCode)).filter(Boolean);
+    error=results.some(result=>result.status==='rejected')?'Some orders could not be refreshed. Please try again.':'';
+  }
   db.orders.sort((a,b)=>a.date.localeCompare(b.date));
-  if(results.some(result=>result.status==='rejected'))error='Some orders could not be loaded. Please refresh to try again.';
   selectedId=db.orders.some(order=>order.id===selectedId)?selectedId:db.orders.at(-1)?.id||null;
-  if(page==='orders')render();
+  if(page==='orders'){
+    render();
+    if(confirmed.length)announceOrderConfirmation(confirmed.length===1
+      ? `Order ${confirmed[0].orderCode} is confirmed!` : `${confirmed.length} orders are confirmed!`);
+  }
+}
+function maybeRefreshPendingOrders(){
+  if(!LIVE_ORDERING||page!=='orders'||document.hidden||hasCustomerChatDraft()
+    ||orderStatusChecks>=MAX_ORDER_STATUS_CHECKS||Date.now()-lastOrderStatusCheckAt<ORDER_STATUS_CHECK_MS
+    ||!db.orders.some(order=>order.status==='pending_confirmation'))return;
+  orderStatusChecks++;
+  void refreshLiveOrders({onlyPending:true});
 }
 async function submitLiveOrder(form){
   if(liveSubmitting)return;
@@ -476,7 +531,18 @@ app.addEventListener('change',event=>{const el=event.target;if(el.dataset.qty){c
 app.addEventListener('submit',event=>{event.preventDefault();const form=event.target;if(form.id==='order-form'){createOrder(new FormData(form));return;}if(form.dataset.chat){if(LIVE_ORDERING){void sendLiveChat(form);return;}const order=db.orders.find(o=>o.id===form.dataset.chat);const message=String(new FormData(form).get('message')||'').trim();if(order&&message){order.messages.push({from:form.dataset.from,text:message,at:new Date().toISOString()});save();render();document.querySelector('.chat-messages')?.scrollTo(0,99999);}return;}if(form.id==='settings-form'){const data=new FormData(form);const next={minimumFee:Number(data.get('minimumFee')),perKm:Number(data.get('perKm')),includedKm:Number(data.get('includedKm'))};if(Object.values(next).some(v=>!Number.isFinite(v)||v<0)){notify('Enter valid nonnegative fee values');return;}Object.assign(db.settings,next);for(const name of BRANCH_NAMES){const lat=Number(data.get(`lat:${name}`)),lng=Number(data.get(`lng:${name}`));if(Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180)db.settings.branches[name]={lat,lng,enabled:true};}if(draft.type==='delivery'&&draft.pin){draft.quote=null;draft.branch=suggestedBranch(draft.pin);if(draft.branch)calculateQuote(false);}save();notify('Preview settings saved');render();}});
 window.addEventListener('storage',event=>{if(event.key===KEY){db=load();if(draft.type==='delivery'&&draft.pin){draft.quote=null;draft.branch=suggestedBranch(draft.pin);if(draft.branch)calculateQuote(false);}render();}});
 render();
-if(LIVE_ORDERING)void refreshLiveConfig();
+if(LIVE_ORDERING){
+  void refreshLiveConfig();
+  window.setInterval(maybeRefreshPendingOrders,15_000);
+  document.addEventListener('visibilitychange',maybeRefreshPendingOrders);
+  app.addEventListener('click',event=>{
+    if(event.target.closest('[data-refresh-order-status]')){
+      if(hasCustomerChatDraft()){notify('Send or clear your chat draft before refreshing.');return;}
+      if(Date.now()-lastOrderStatusCheckAt<3000)return;
+      void refreshLiveOrders({restartWatch:true});
+    }
+  });
+}
 
 if(LIVE_ORDERING&&EVENT_PREORDERS_UI)void liveCall('event-config').then(result=>{if(!result.enabled)return;eventConfig=result;if(eventCredential)nav('events');else if(page==='shop')render()}).catch(()=>{});
 

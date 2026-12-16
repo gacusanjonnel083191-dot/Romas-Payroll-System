@@ -45,3 +45,9 @@ export function customerOrderAmounts(order, money) {
       : '',
   };
 }
+
+const CONFIRMED_STATUSES = new Set(['accepted', 'preparing', 'ready', 'out_for_delivery', 'completed']);
+
+export function isConfirmedCustomerOrder(status) {
+  return CONFIRMED_STATUSES.has(status);
+}

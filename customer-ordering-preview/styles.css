@@ -307,3 +307,11 @@ html:has(.shop-dialog[open]) {overflow:hidden}
   .compact-shop .featured-card .photo-picker .clean-product-photo {transform:scale(2.13)}
   .compact-shop .featured-card h3 {margin-bottom:2px}
 }
+
+.customer-order-column { min-width: 0; }
+.order-confirmation { margin-bottom: 12px; padding: 14px 16px; border: 1px solid #bad9c3; border-radius: 14px; background: #edf8ef; color: #184a2e; }
+.order-confirmation strong { display: block; margin-bottom: 3px; }
+.order-confirmation.pending { background: #fff8e9; border-color: #efd8a8; color: #624307; }
+.order-announcement:empty { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.order-announcement { position: fixed; bottom: max(20px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 100; width: max-content; max-width: calc(100vw - 32px); }
+.order-announcement:not(:empty) { padding: 12px 18px; border-radius: 12px; background: #184a2e; color: white; box-shadow: 0 4px 18px #0003; }
