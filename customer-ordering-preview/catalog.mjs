@@ -109,6 +109,12 @@ PRODUCTS.push({
   category:'Box sets', type:'box', unitLabel:'box of 62', piecesPerUnit:62,
   groupId:'assorted-bites', groupName:'Assorted Bites', optionLabel:'62 pcs',
 });
+PRODUCTS.push({
+  id:'christmas-donut-box-20', name:'Christmas Donut Box · 20 pcs', price:270,
+  category:'Box sets', type:'box', unitLabel:'box of 20', piecesPerUnit:20,
+  groupId:'christmas-donut-box', groupName:'Christmas Donut Box', optionLabel:'20 pcs',
+  cleanImage:'./assets/products/christmas-donut-box-20.webp',
+});
 for (const product of PRODUCTS) {
   product.cleanImage ??= PRODUCT_IMAGES[product.id];
   if (isChristmasPartyItem(product.id)) {
