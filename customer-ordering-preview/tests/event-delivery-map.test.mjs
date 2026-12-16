@@ -38,6 +38,7 @@ function fixture(t,{addressSearchAvailable=true,deferLocation=false}={}){
  })
  t.after(()=>{cleanup();dom.window.close()})
  const form=document.querySelector('[data-event-form]')
+ form.querySelector('[data-day]:not(:disabled)').click()
  const change=(name,value)=>{form.elements[name].value=value;form.elements[name].dispatchEvent(new window.Event('change',{bubbles:true}))}
  const submit=async()=>{await Promise.resolve();await form.onsubmit({preventDefault(){}});return calls.at(-1).body}
  return {form,change,maps,submit,cleanup,calls,locations}

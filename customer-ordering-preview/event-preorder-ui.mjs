@@ -1,3 +1,4 @@
+import {calendarMarkup,mountFulfillmentCalendar} from './fulfillment-calendar.mjs';
 import {CHRISTMAS_CLOSURE_DATE, CHRISTMAS_CLOSURE_MESSAGE, isClosedFulfillmentDate} from '../supabase/functions/public-ordering/fulfillment-closure.mjs';
 import {phDate} from './logic.mjs';
 import {DELIVERY_MAP_CENTERS,mountDeliveryPinMap} from './delivery-pin-map.mjs'
@@ -70,7 +71,7 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
    <div class="field"><label>Guest count <input name="guests" type="number" min="20" max="120" required inputmode="numeric" value="40"></label></div>
    <div class="field"><label>Package <select name="packageId" required>${config.tiers.map(t=>opt(t.id,`Package ${t.number} (${t.min}–${t.max} guests)`)).join('')}</select></label></div>
    <div class="field"><label>Design <select name="design"><option value="regular">Regular Design</option><option value="customized">Customized Design (+8%)</option></select></label></div>
-   <div class="field"><label>Event date <input name="date" type="date" required></label>${phDate()<=CHRISTMAS_CLOSURE_DATE?`<small class="hint">${CHRISTMAS_CLOSURE_MESSAGE}</small>`: ''}</div>
+   <div class="field"><label>Event date *</label>${calendarMarkup({id:'event-date',label:'Event date',min:phDate()})}${phDate()<=CHRISTMAS_CLOSURE_DATE?`<small class="hint">${CHRISTMAS_CLOSURE_MESSAGE}</small>`: ''}</div>
    <div class="field"><label>Requested time <input name="time" type="time"></label></div>
    <div class="field"><label>Your name <input name="name" maxlength="120" autocomplete="name" required></label></div>
    <div class="field"><label>Mobile number <input name="phone" maxlength="20" autocomplete="tel" type="tel" required></label></div>
@@ -93,6 +94,7 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
  </form>`
  if(valid(last))root.querySelector('[data-event-last]').onclick=()=>tracker(last)
  const form=root.querySelector('[data-event-form]')
+ mountFulfillmentCalendar(form.querySelector('[data-calendar]'))
  const fields=form.elements
  const venue=root.querySelector('[data-event-venue]')
  const pinStatus=venue.querySelector('[data-event-pin-status]')
@@ -208,6 +210,7 @@ export function mountEventPreorders(root,{config,call,newCredential,loadTurnstil
  form.onsubmit=async e=>{
   e.preventDefault();if(submitting)return
   if(isClosedFulfillmentDate(form.elements.namedItem('date')?.value)){show(CHRISTMAS_CLOSURE_MESSAGE);return;}
+  if(!form.elements.namedItem('date')?.value){show('Choose an event date.');form.querySelector('[data-calendar] summary')?.focus();return}
   if(!security){show('Complete the security check.');return}
   const data=new FormData(form), str=k=>String(data.get(k)||'').trim(), delivery=str('fulfillment')==='delivery'
   // Guard against autofill or other edits that do not fire an input event.

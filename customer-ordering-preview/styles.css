@@ -315,3 +315,23 @@ html:has(.shop-dialog[open]) {overflow:hidden}
 .order-announcement:empty { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .order-announcement { position: fixed; bottom: max(20px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 100; width: max-content; max-width: calc(100vw - 32px); }
 .order-announcement:not(:empty) { padding: 12px 18px; border-radius: 12px; background: #184a2e; color: white; box-shadow: 0 4px 18px #0003; }
+
+/* Shared pickup, delivery and event fulfillment calendar. */
+.fulfillment-calendar { min-width:0; width:100%; }
+.fulfillment-calendar > summary { cursor:pointer; box-sizing:border-box; display:flex; justify-content:space-between; align-items:center; gap:10px; min-height:44px; padding:10px 13px; border:1px solid #d4c7bc; border-radius:10px; background:#fff; color:#29211b; }
+.fulfillment-calendar > summary::-webkit-details-marker { display:none; }
+.fulfillment-calendar > summary::after { content:"▾"; }
+.fulfillment-calendar[open] > summary::after { content:"▴"; }
+.fulfillment-calendar-panel { margin-top:8px; padding:8px; border:1px solid #e2d5c9; border-radius:12px; background:#fff; color:#29211b; }
+.fulfillment-calendar-month { display:flex; align-items:center; justify-content:space-between; text-align:center; margin-bottom:4px; }
+.fulfillment-calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:2px; }
+.fulfillment-calendar-grid > span { text-align:center; color:#61554c; font-size:10px; padding:3px 0; }
+.fulfillment-calendar-panel button { min-width:0; min-height:38px; padding:3px 0; font:inherit; font-size:13px; cursor:pointer; border:1px solid transparent; border-radius:7px; background:#f9f6f2; color:#29211b; display:grid; place-content:center; line-height:1.1; }
+.fulfillment-calendar-month button { width:40px; min-height:40px; font-size:22px; }
+.fulfillment-calendar-panel button:not(:disabled):hover { border-color:#84665a; }
+.fulfillment-calendar-panel button[aria-pressed="true"] { background:#1b513f; color:#fff; }
+.fulfillment-calendar-panel button:disabled { cursor:default; background:#f2efec; color:#796e65; opacity:1; }
+.fulfillment-calendar-panel button.fulfillment-calendar-closed:disabled { color:#941e24; border-color:#d97277; background:#ffe0e1; font-weight:800; }
+.fulfillment-calendar-closed small { font-size:8px; font-weight:700; color:inherit; }
+.fulfillment-calendar summary:focus-visible,.fulfillment-calendar-panel button:focus-visible { outline:2px solid #1b513f; outline-offset:1px; }
+.fulfillment-calendar input[type="hidden"] { display:none; }
