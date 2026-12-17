@@ -48,3 +48,16 @@ test('Christmas rename preserves box prices, stock, IDs, and incomplete recipes'
   assert(recipes.every(row=>row.product_name.startsWith('Christmas Donuts') && row.procedure.includes('Christmas')))
  }finally{await db.close()}
 })
+const christmas20Sql=fs.readFileSync(new URL('../supabase/data-changes/20261217_christmas_20_manual_invoice_catalog.sql',import.meta.url),'utf8')
+test('Christmas 20-piece invoice catalog entry is idempotent and does not alter the existing boxes or POS',async()=>{
+ const db=new PGlite();try{
+  await db.exec(setup);await db.exec(sql);await db.exec(christmasSql)
+  const original=(await db.query('select id,name,selling_price from donut_variants order by name')).rows
+  await db.exec(christmas20Sql);await db.exec(christmas20Sql)
+  const after=(await db.query('select id,name,selling_price from donut_variants order by name')).rows
+  const entry=after.find(row=>row.name==='Christmas Donut Box · 20 pcs')
+  assert.equal(Number(entry.selling_price),270)
+  assert.deepEqual(after.filter(row=>row.id!==entry.id),original)
+  assert.equal((await db.query('select * from pos_products')).rows.length,3)
+ }finally{await db.close()}
+})

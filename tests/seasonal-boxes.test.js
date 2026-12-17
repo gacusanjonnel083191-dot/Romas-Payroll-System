@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
-import { SEASONAL_BOXES, seasonalBoxFor, assertWholeSeasonalBoxes, physicalDonutQuantity, expandSeasonalProductionItems, seasonalPackingSummary } from '../src/seasonalBoxPolicy.js'
+import { CHRISTMAS_20_BOX, SEASONAL_BOXES, seasonalBoxFor, assertWholeSeasonalBoxes, physicalDonutQuantity, expandSeasonalProductionItems, seasonalPackingSummary } from '../src/seasonalBoxPolicy.js'
 import { filterProductionForecastInvoices } from '../src/productionForecastPolicy.js'
 import { formatProductionScreens } from '../src/productionScreenBreakdown.js'
 const six = SEASONAL_BOXES[0], twelve = SEASONAL_BOXES[1]
@@ -10,8 +10,8 @@ const variants=[{id:'shell-id',name:'Shells'},{id:'ring-id',name:'Rings'}]
 const ordered=[{variant_name:six.name,quantity:2,retail_price:160},{variant_name:twelve.name,quantity:1,retail_price:315}]
 const source=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8')
 test('two box sizes preserve retail and discount calculations',()=>{
- assert.deepEqual(SEASONAL_BOXES.map(x=>x.name),['Christmas Donuts - 6-piece box','Christmas Donuts - 12-piece box'])
- assert.deepEqual(SEASONAL_BOXES.map(x=>[x.pieces,x.shells,x.rings,x.price]),[[6,3,3,160],[12,5,7,315]])
+ assert.deepEqual(SEASONAL_BOXES.slice(0,2).map(x=>x.name),['Christmas Donuts - 6-piece box','Christmas Donuts - 12-piece box'])
+ assert.deepEqual(SEASONAL_BOXES.slice(0,2).map(x=>[x.pieces,x.shells,x.rings,x.price]),[[6,3,3,160],[12,5,7,315]])
  assert.equal(ordered.reduce((sum,r)=>sum+r.quantity*r.retail_price,0),635)
  assert.equal(ordered.reduce((sum,r)=>sum+r.quantity*r.retail_price*0.8,0),508)
  for(const discount of [0,5,10,20]) assert.equal(Math.round(635*(1-discount/100)*100)/100, [635,603.25,571.5,508][[0,5,10,20].indexOf(discount)])
@@ -67,15 +67,20 @@ test('historical invoice reprints retain the original product name and amount',(
  assert.equal(old.productLabel,'Spooky Donuts - 6-piece box')
  assert.equal(current.productLabel,six.name)
  assert.equal(old.amount,current.amount)
+ const box=ctx.print({},[{variant_name:CHRISTMAS_20_BOX.name,quantity:2,reseller_price:270,total_price:540}])[0]
+ assert.equal(box.productLabel,CHRISTMAS_20_BOX.name)
+ assert.equal(box.qty,2)
+ assert.equal(box.price,270)
+ assert.equal(box.amount,540)
 })
 test('main forecast expands selected invoices and internal transfers; production screen totals reconcile',()=>{
  const a=source.indexOf(' function getProductionForecastInvoices('),b=source.indexOf(' function openInvoiceDeletionCenter',a)
  const invoice={id:'sample',delivery_date:'2026-11-01',delivery_invoice_items:[...ordered,{variant_name:'Rings',variant_id:'ring-id',quantity:10}]}
  const x=source.indexOf(' const BITE_SIZE_DRY_PREMIX_GRAMS ='),y=source.indexOf(' const printForecast =',x)
- const runForecast=(onlineEnabled,onlineSummary)=>{
-  const ctx=vm.createContext({SEASONAL_BOXES,seasonalBoxFor,expandSeasonalProductionItems,seasonalPackingSummary,filterProductionForecastInvoices,formatProductionScreens,sagsTransfersAsForecastDeliveries:()=>[],sagsTransfers:[],resellers:[],donutVariants:[...variants,...SEASONAL_BOXES.map(box=>({id:box.code,name:box.name}))],productionForecastExcludedInvoiceIds:[],deliveryInvoices:[invoice],forecastDate:'2026-11-01',safeNum:(n,d=0)=>Number.isFinite(Number(n))?Number(n):d,isInvoiceExcludedFromProductionForecast:()=>false,compareDonutVariantRowsByGuide:()=>0,ONLINE_FORECAST_ENABLED:onlineEnabled,onlineForecast:{status:'ready',date:'2026-11-01',summary:onlineSummary}})
+ const runForecast=(onlineEnabled,onlineSummary,deliveryInvoices=[invoice])=>{
+  const ctx=vm.createContext({CHRISTMAS_20_BOX,SEASONAL_BOXES,seasonalBoxFor,expandSeasonalProductionItems,seasonalPackingSummary,filterProductionForecastInvoices,formatProductionScreens,sagsTransfersAsForecastDeliveries:()=>[],sagsTransfers:[],resellers:[],donutVariants:[...variants,...SEASONAL_BOXES.map(box=>({id:box.code,name:box.name}))],productionForecastExcludedInvoiceIds:[],deliveryInvoices,forecastDate:'2026-11-01',safeNum:(n,d=0)=>Number.isFinite(Number(n))?Number(n):d,isInvoiceExcludedFromProductionForecast:()=>false,compareDonutVariantRowsByGuide:()=>0,ONLINE_FORECAST_ENABLED:onlineEnabled,onlineForecast:{status:'ready',date:'2026-11-01',summary:onlineSummary}})
   vm.runInContext(source.slice(a,b),ctx)
-  vm.runInContext(source.slice(x,y)+';this.result={rows:forecastRows,totalPieces,totalDryPremixG,seasonalPacking,smallDonutPieces,onlinePieces}',ctx)
+  vm.runInContext(source.slice(x,y)+';this.result={rows:forecastRows,totalPieces,totalDryPremixG,seasonalPacking,smallDonutPieces,onlinePieces,christmas20Packing}',ctx)
   return ctx.result
  }
  const ctx={result:runForecast(false,null)}
@@ -95,4 +100,16 @@ test('main forecast expands selected invoices and internal transfers; production
  assert.equal(assorted.rows.find(row=>row.variant_name==='Glazed Circlets').total,20)
  assert(!assorted.rows.some(row=>row.variant_name.includes('Assorted')))
  assert.equal(assorted.totalPieces,60)
+ const manualItem = {variant_name:CHRISTMAS_20_BOX.name,quantity:2,retail_price:270,total_price:540}
+ const combined=runForecast(true,{orderCount:1,totalPieces:20,piecesByVariant:{[CHRISTMAS_20_BOX.forecastLabel]:20}},[{...invoice,delivery_invoice_items:[...invoice.delivery_invoice_items,manualItem]}])
+ const seasonal=combined.rows.find(row=>row.variant_name===CHRISTMAS_20_BOX.forecastLabel)
+ assert.equal(seasonal.total,60)
+ assert.equal(seasonal.invoicePieces,40)
+ assert.equal(seasonal.onlinePieces,20)
+ assert.equal(combined.christmas20Packing,60)
+ assert.equal(combined.totalPieces,94)
+ assert.equal(combined.totalDryPremixG,918)
+ assert.equal(physicalDonutQuantity(manualItem),40)
+ assert.throws(()=>assertWholeSeasonalBoxes([{...manualItem,quantity:1.5}]))
+ assert.equal(manualItem.total_price,540)
 })

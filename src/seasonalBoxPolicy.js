@@ -1,7 +1,12 @@
 // Sales and POS quantities are BOXES. Only production planning expands them.
+export const CHRISTMAS_20_BOX = Object.freeze({
+  name:'Christmas Donut Box · 20 pcs', code:'christmas-donut-box-20', printLabel:'Christmas 20pc BOX',
+  aliases:[], price:270, pieces:20, forecastLabel:'Christmas Donut Box (premix weighed separately)',
+})
 export const SEASONAL_BOXES = Object.freeze([
   Object.freeze({ name:'Christmas Donuts - 6-piece box', code:'SPOOKY-6', printLabel:'Christmas 6pc BOX', aliases:['Spooky Donuts - 6-piece box','Spooky 6pc BOX'], price:160, pieces:6, shells:3, rings:3 }),
   Object.freeze({ name:'Christmas Donuts - 12-piece box', code:'SPOOKY-12', printLabel:'Christmas 12pc BOX', aliases:['Spooky Donuts - 12-piece box','Spooky 12pc BOX'], price:315, pieces:12, shells:5, rings:7 }),
+  CHRISTMAS_20_BOX,
 ])
 const key = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 export function seasonalBoxFor(value) {
@@ -12,7 +17,7 @@ export function assertWholeSeasonalBoxes(items = [], quantityField = 'quantity')
   for (const item of items) {
     if (!seasonalBoxFor(item)) continue
     const quantity = Number(item[quantityField] ?? 0)
-    if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error('Christmas Donuts quantities must be whole boxes. Choose the 6-piece or 12-piece box; individual pieces are not sold.')
+    if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error('Christmas Donuts quantities must be whole boxes. Individual pieces are not sold.')
   }
 }
 export function physicalDonutQuantity(item = {}, quantityField = 'quantity') {
@@ -22,6 +27,12 @@ export function expandSeasonalProductionItems(items = [], variants = []) {
   return items.flatMap(item => {
     const box = seasonalBoxFor(item)
     if (!box) return [item]
+    if (box.forecastLabel) return [{
+      variant_name:box.forecastLabel,
+      quantity:(Number(item.quantity) || 0) * box.pieces,
+      seasonal_pieces:(Number(item.quantity) || 0) * box.pieces,
+      seasonal_box_name:box.name,
+    }]
     return [['Shells', box.shells], ['Rings', box.rings]].map(([name, pieces]) => ({
       variant_id:variants.find(variant => key(variant.name || variant.variant_name) === key(name))?.id || null,
       variant_name:name,
@@ -32,7 +43,7 @@ export function expandSeasonalProductionItems(items = [], variants = []) {
   })
 }
 export function seasonalPackingSummary(items = []) {
-  return SEASONAL_BOXES.map(box => {
+  return SEASONAL_BOXES.filter(box => !box.forecastLabel).map(box => {
     const boxes = items.filter(item => seasonalBoxFor(item)?.code === box.code).reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)
     return { ...box, boxes, shellPieces:boxes * box.shells, ringPieces:boxes * box.rings, totalPieces:boxes * box.pieces }
   }).filter(row => row.boxes > 0)

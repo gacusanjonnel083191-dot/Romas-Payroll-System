@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,existsSync} from 'node:fs';
 import {findProduct,catalogCards} from '../catalog.mjs';
 import {cartSubtotal} from '../logic.mjs';
+import {customerRetailInvoiceHtml} from "../customer-invoice.mjs";
 import {pricedItems} from '../../supabase/functions/public-ordering/rules.mjs';
 import {summarizeAcceptedOnlineOrders} from '../../src/customerOrderForecast.js';
 const id='christmas-donut-box-20';
@@ -22,4 +23,14 @@ test('production reports accepted boxes as a separate line, with 20 pieces per b
  const result=summarizeAcceptedOnlineOrders({...base,items:[item]},date);
  assert.equal(result.totalPieces,40);assert.deepEqual(result.piecesByVariant,{'Christmas Donut Box (premix weighed separately)':40});
  assert.throws(()=>summarizeAcceptedOnlineOrders({...base,items:[{...item,pieces_per_unit:2}]},date),/20 pieces/);
+});
+test('online invoice shows box and physical piece counts without adjusting the amount',()=>{
+ const invoice={status:'active',invoice_number:'RI-2026-ABCDEF123456', fulfillment_type:'pickup',
+  scheduled_at:'2026-12-20T09:00:00+08:00',issued_at:'2026-12-17T10:00:00+08:00',
+  subtotal:540,delivery_fee:0,total:540,
+  items:[{product_id:id,product_name:p.name,quantity:2,unit_label:'box of 20',unit_price:270,line_total:540}]}
+ const html=customerRetailInvoiceHtml(invoice)
+ assert.match(html,/2 boxes · 40 donuts total/)
+ assert.match(html,/₱540\.00/)
+ assert.doesNotMatch(customerRetailInvoiceHtml({...invoice,items:[{...invoice.items[0],product_id:'assorted-circlets-20'}] }),/40 donuts total/)
 });

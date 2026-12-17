@@ -26,7 +26,9 @@ export function customerRetailInvoiceHtml(invoice, order, staffNote = '') {
       || unitPrice < 0 || !Number.isSafeInteger(lineTotal) || lineTotal !== quantity * unitPrice) {
       throw new Error('The invoice item amounts are invalid.')
     }
-    return `<div class="row"><span>${quantity} × ${esc(item.product_name)} <small>/ ${esc(item.unit_label)}</small></span><span>${peso(lineTotal)}</span></div>`
+    const boxCount = item.product_id === 'christmas-donut-box-20'
+      ? `<br><small>${quantity} ${quantity === 1 ? 'box' : 'boxes'} · ${quantity * 20} donuts total</small>` : ''
+    return `<div class="row"><span>${quantity} × ${esc(item.product_name)} <small>/ ${esc(item.unit_label)}</small>${boxCount}</span><span>${peso(lineTotal)}</span></div>`
   })
   if (invoice.items.reduce((sum,item)=>sum+cents(item.line_total),0) !== subtotal)
     throw new Error('The invoice items do not match the subtotal.')

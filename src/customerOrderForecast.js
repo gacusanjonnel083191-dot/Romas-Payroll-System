@@ -1,3 +1,5 @@
+import { CHRISTMAS_20_BOX } from './seasonalBoxPolicy.js'
+
 const RING_IDS = new Set([
   'double-choco','nuts-kisses','choco-almonds','choco-nut','green-tealiscious',
   'cookie-crumble','cookies-cream','choco-drizzle','snow-sprinkle',
@@ -16,7 +18,7 @@ const NAMED_VARIANTS = {
 
 export function productionVariantForProduct(productId) {
   const id = String(productId || '').trim().replace(/^event-(?:extra-)?/,'')
-  if (id === 'christmas-donut-box-20') return 'Christmas Donut Box (premix weighed separately)'
+  if (id === CHRISTMAS_20_BOX.code) return CHRISTMAS_20_BOX.forecastLabel
   if (id === 'assorted-bites-62') return 'Assorted Bites'
   if (id === 'assorted-rings-6' || id === 'assorted-rings-12') return 'Rings'
   if (id === 'assorted-circlets-12' || id === 'assorted-circlets-20') return 'Glazed Circlets'
@@ -70,7 +72,7 @@ export function summarizeAcceptedOnlineOrders(payload, requestedDate) {
     if (!variant || !Number.isSafeInteger(quantity) || quantity <= 0 || !Number.isSafeInteger(piecesPerUnit) || piecesPerUnit <= 0) {
       throw new Error(`Online forecast cannot classify ${item?.product_name || item?.product_id || 'an item'}.`)
     }
-    if (item.product_id === 'christmas-donut-box-20' && piecesPerUnit !== 20) {
+    if (item.product_id === CHRISTMAS_20_BOX.code && piecesPerUnit !== CHRISTMAS_20_BOX.pieces) {
       throw new Error('Christmas Donut Box must have 20 pieces per box.')
     }
     const pieces = quantity * piecesPerUnit
