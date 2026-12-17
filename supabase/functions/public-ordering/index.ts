@@ -18,7 +18,7 @@ import {
 
 const SUBMISSIONS_ALLOWED_BY_SERVER = Deno.env.get('PUBLIC_ORDERING_SUBMISSIONS_ENABLED') === 'true'
 const DELIVERY_ALLOWED_BY_SERVER = Deno.env.get('PUBLIC_ORDERING_DELIVERY_ENABLED') === 'true'
-const ORDER_FIELDS = 'id,event_preorder_id,order_code,customer_name,customer_phone,phone_verified_at,phone_verified_by,phone_verification_method,fulfillment_type,pickup_location,pickup_address_snapshot,delivery_municipality,delivery_address,delivery_landmark,delivery_latitude,delivery_longitude,delivery_origin_location,delivery_quoted_at,scheduled_at,packaging,notes,status,payment_status,paid_at,refunded_at,subtotal,delivery_fee,total,quote_basis,distance_km,created_at,updated_at'
+const ORDER_FIELDS = 'id,event_preorder_id,order_code,customer_name,customer_phone,phone_verified_at,phone_verified_by,phone_verification_method,fulfillment_type,pickup_location,pickup_address_snapshot,delivery_municipality,delivery_address,delivery_landmark,delivery_latitude,delivery_longitude,delivery_origin_location,delivery_quoted_at,scheduled_at,packaging,notes,status,payment_status,advance_payment_amount,advance_payment_version,paid_at,refunded_at,subtotal,delivery_fee,total,quote_basis,distance_km,created_at,updated_at'
 const MAX_BODY_BYTES = 32_000
 const TURNSTILE_SITE_KEY = Deno.env.get('PUBLIC_ORDERING_TURNSTILE_SITE_KEY') || ''
 const TURNSTILE_SECRET_KEY = Deno.env.get('PUBLIC_ORDERING_TURNSTILE_SECRET_KEY') || ''
@@ -310,7 +310,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     return error ? reply(503, {ok:false, message:'Message could not be saved.'}) : reply(200, {ok:true})
   }
 
-  if (!['staff-list','staff-retail-invoices','staff-get','staff-team-note','staff-status','staff-handoff','staff-phone-confirm','staff-message','staff-pay','staff-refund','staff-forecast','staff-ordering-set','staff-delivery-route','staff-delivery-quote','staff-invoice-review','staff-chat-badge','staff-chat-read'].includes(action)) return reply(400, {ok:false, message:'Unknown action.'})
+  if (!['staff-list','staff-retail-invoices','staff-get','staff-team-note','staff-status','staff-handoff','staff-phone-confirm','staff-message','staff-pay','staff-advance','staff-return-advance','staff-refund','staff-forecast','staff-ordering-set','staff-delivery-route','staff-delivery-quote','staff-invoice-review','staff-chat-badge','staff-chat-read'].includes(action)) return reply(400, {ok:false, message:'Unknown action.'})
   const staff = await staffIdentity(admin, request)
   if (!staff) return reply(403, {ok:false, message:'Authorized ordering staff only.'})
   if (!canPerformStaffAction(staff.accessLevel, action)) {
@@ -394,7 +394,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       return reply(200,{ok:true,retailInvoices:data.slice(0,100),hasMore:data.length>100})
     }
     const query = admin.from('customer_order_retail_invoices')
-      .select('id,order_id,invoice_number,customer_name,scheduled_at,issued_at,fulfillment_type,total,customer_orders!inner(event_preorder_id,status,payment_status)')
+      .select('id,order_id,invoice_number,customer_name,scheduled_at,issued_at,fulfillment_type,total,customer_orders!inner(event_preorder_id,status,payment_status,advance_payment_amount,advance_payment_version)')
       .eq('status','active')
       .order('scheduled_at',{ascending:false}).order('id',{ascending:false})
     if (!staff.isOwner) query.is('customer_orders.event_preorder_id',null)
@@ -584,6 +584,24 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
         : 'Status changed or this transition is not allowed.'})
       : reply(200, {ok:true})
   }
+  if (action === 'staff-advance' || action === 'staff-return-advance') {
+    const method = cleanText(body.paymentMethod, 40)
+    const reference = cleanText(body.referenceNumber, 120)
+    const amount = body.amountCentavos
+    if (!Number.isSafeInteger(amount) || amount < 1 || amount > 999999999999 ||
+      !Number.isSafeInteger(body.expectedAdvanceVersion) || body.expectedAdvanceVersion < 0 ||
+      !['Cash','GCash','Maya','Bank Transfer','QR PH'].includes(method) ||
+      (method === 'Cash' ? Boolean(reference) : !reference)) {
+      return reply(422,{ok:false,message:'Enter a valid amount, payment method and digital reference if required.'})
+    }
+    const {data,error} = await admin.rpc('customer_record_order_advance',{
+      p_order_id:orderId,p_amount:(amount/100).toFixed(2),p_method:method,p_reference:reference||null,
+      p_actor:staff.id,p_expected_version:body.expectedAdvanceVersion,p_return:action==='staff-return-advance',
+    })
+    return error || !Number.isSafeInteger(data)
+      ? reply(409,{ok:false,message:'Advance not updated. Refresh the order and check the amount and reference before retrying.'})
+      : reply(200,{ok:true,advanceVersion:data})
+  }
   if (action === 'staff-pay') {
     const method = cleanText(body.paymentMethod, 40)
     const reference = cleanText(body.referenceNumber, 120)
@@ -592,9 +610,15 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       || (method !== 'Cash' && !reference)) {
       return reply(422, {ok:false, message:'Choose a payment method and enter a digital payment reference when needed.'})
     }
-    const {data, error} = await admin.rpc('customer_record_paid_sale', {
-      p_order_id:orderId, p_method:method, p_reference:reference || null,
-      p_actor_admin_user_id:staff.id,
+    const amount = body.amountCentavos ?? null
+    const version = body.expectedAdvanceVersion ?? null
+    if ((amount !== null && (!Number.isSafeInteger(amount) || amount < 1 || amount > 999999999999)) ||
+        (version !== null && (!Number.isSafeInteger(version) || version < 0))) {
+      return reply(422,{ok:false,message:'Refresh and check the balance before recording payment.'})
+    }
+    const {data, error} = await admin.rpc('customer_settle_order_balance', {
+      p_order_id:orderId, p_method:method, p_reference:reference || null, p_actor:staff.id,
+      p_expected_amount:amount===null?null:(amount/100).toFixed(2),p_expected_advance_version:version,
     })
     return error || !data?.[0]
       ? reply(409, {ok:false, message:'Payment was not recorded. Refresh the order and check its status and payment details.'})

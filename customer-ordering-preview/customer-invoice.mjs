@@ -36,6 +36,10 @@ export function customerRetailInvoiceHtml(invoice, order, staffNote = '') {
   const paid = order?.id && order.id === invoice.order_id && order.payment_status === 'paid'
     && !['cancelled','declined'].includes(order.status)
     && order.receipt?.sale_id && cents(order.receipt.amount) === total && !order.receipt.refund
+  const rawAdvance = order?.id && order.id === invoice.order_id && !['cancelled','declined'].includes(order?.status)
+    && order?.payment_status !== 'refunded' ? cents(order?.advance_payment_amount ?? 0) : 0
+  if (!Number.isSafeInteger(rawAdvance) || rawAdvance < 0 || rawAdvance >= total)
+    throw new Error('The recorded advance does not match this invoice.')
   const destination = invoice.fulfillment_type === 'delivery'
     ? `<strong>Dispatch location:</strong> ${esc(invoice.dispatch_location)}<br><strong>Delivery address:</strong> ${esc(invoice.delivery_address)}, ${esc(invoice.delivery_municipality)}${invoice.delivery_landmark || invoice.distance_km != null ? `<br>${invoice.delivery_landmark ? `<strong>Landmark:</strong> ${esc(invoice.delivery_landmark)}` : ''}${invoice.delivery_landmark && invoice.distance_km != null ? ' · ' : ''}${invoice.distance_km != null ? `<strong>Road distance:</strong> ${esc(invoice.distance_km)} km` : ''}` : ''}`
     : `<strong>Pickup location:</strong> ${esc(invoice.pickup_location)}<br><strong>Pickup address:</strong> ${esc(invoice.pickup_address)}`
@@ -45,8 +49,10 @@ export function customerRetailInvoiceHtml(invoice, order, staffNote = '') {
     <p class="details"><strong>Customer:</strong> ${esc(invoice.customer_name)} · <strong>Contact:</strong> ${esc(invoice.customer_phone)}<br><strong>Scheduled ${esc(invoice.fulfillment_type)}:</strong> ${esc(manilaDate(invoice.scheduled_at))}<br>${destination}<br><strong>Packaging:</strong> ${esc(invoice.packaging)}${invoice.order_notes ? `<br><strong>Order notes:</strong> ${esc(invoice.order_notes)}` : ''}</p>
     ${staffNote ? `<div style="margin:6px 0;padding:6px;border:2px solid #701418;overflow-wrap:anywhere;word-break:break-word"><strong>TEAM NOTES</strong><div style="white-space:pre-wrap">${esc(staffNote)}</div></div>` : ''}
     <h2>Items</h2>${rows.join('')}
-    <div class="row"><span>Items subtotal</span><span>${peso(subtotal)}</span></div><div class="row"><span>Delivery fee</span><span>${peso(fee)}</span></div><div class="row total"><span>${paid ? 'Total <strong class="invoice-paid-stamp">PAID</strong>' : 'Total due'}</span><span>${peso(total)}</span></div>
-    ${paid ? `<div class="row balance-due"><span>Balance Due</span><span>${peso(0)}</span></div>` : ''}
+    <div class="row"><span>Items subtotal</span><span>${peso(subtotal)}</span></div><div class="row"><span>Delivery fee</span><span>${peso(fee)}</span></div><div class="row total"><span>${paid ? 'Total <strong class="invoice-paid-stamp">PAID</strong>'  : rawAdvance ? 'Invoice Total · PARTIALLY PAID' : 'Total due'}</span><span>${peso(total)}</span></div>
+    ${rawAdvance ? `<div class="row"><span>Advance Payment Received</span><span>${peso(rawAdvance)}</span></div>` : ''}
+    ${paid && rawAdvance ? `<div class="row"><span>Final Payment Received</span><span>${peso(total-rawAdvance)}</span></div>` : ''}
+    ${paid || rawAdvance ? `<div class="row balance-due"><span>Balance Due</span><span>${peso(paid ? 0 : total-rawAdvance)}</span></div>` : ''}
     <p class="muted">This is the accepted online order invoice, separate from reseller invoices and the payment receipt. It is not represented as a BIR-registered tax invoice.</p>
     <div class="actions"><button onclick="window.print()">Print or save PDF</button></div></body></html>`
 }

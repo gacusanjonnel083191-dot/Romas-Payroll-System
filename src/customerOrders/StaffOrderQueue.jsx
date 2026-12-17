@@ -1,3 +1,4 @@
+import AdvancePayment,{advanceCentavos,balanceCentavos} from './AdvancePayment.jsx'
 import CompletedPaymentFilters from './CompletedPaymentFilters.mjs'
 import {confirmOrderHandoff} from './handoff.mjs'
 import {latestTeamNote,printedTeamNote} from './teamNote.mjs'
@@ -519,7 +520,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
     setBusy(true);setError('')
     try {
       const saved=await request('staff-pay',{
-        orderId:detail.id,paymentMethod,
+        orderId:detail.id,paymentMethod,amountCentavos:balanceCentavos(detail),expectedAdvanceVersion:detail.advance_payment_version ?? 0,
         referenceNumber:paymentMethod==='Cash'?'':paymentReference.trim(),
       })
       setPaymentReference('');setPaymentConfirmed(false)
@@ -628,7 +629,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
         {(queueView==='voided'?orderCounts.declined:orderCounts[queueView]) > visibleOrders.length && <p className="staff-hint">Showing {visibleOrders.length} of {queueView==='voided'?orderCounts.declined:orderCounts[queueView]} orders in this view.</p>}
         {matchingOrders.map(order=>{
           const invoice=invoiceByOrder.get(order.id)
-          const badge=Object.hasOwn(PAYMENT_BADGES,order.payment_status)?PAYMENT_BADGES[order.payment_status]:UNKNOWN_PAYMENT
+          const badge=order.payment_status==='unpaid' && advanceCentavos(order)>0 ? {tone:'unpaid',label:'PARTIALLY PAID'} : Object.hasOwn(PAYMENT_BADGES,order.payment_status)?PAYMENT_BADGES[order.payment_status]:UNKNOWN_PAYMENT
           const alert=chatAlerts.find(item=>item.orderId===order.id)
           const handoff=invoice && accessLevel==='full' && (queueView==='processing'||focusOrderId) ? handoffAction(order) : ''
           const canCollect=invoice && accessLevel==='full' && order.status==='completed' && order.payment_status==='unpaid'
@@ -704,7 +705,11 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
           </div>)}
           <div className="staff-row"><span>Subtotal</span><strong>{money(detail.subtotal)}</strong></div>
           <div className="staff-row"><span>Delivery</span><strong>{detail.fulfillment_type==='delivery'&&!detail.delivery_quoted_at?'Pending quote':money(detail.delivery_fee)}</strong></div>
-          <div className="staff-row staff-total"><span>Total · {detail.payment_status}</span><strong>{detail.fulfillment_type==='delivery'&&!detail.delivery_quoted_at?'Pending quote':money(detail.total)}</strong></div>
+          <div className="staff-row staff-total"><span>Total · {detail.payment_status==='unpaid' && advanceCentavos(detail)>0?'partially paid':detail.payment_status}</span><strong>{detail.fulfillment_type==='delivery'&&!detail.delivery_quoted_at?'Pending quote':money(detail.total)}</strong></div>
+          {detail.payment_status!=='refunded' && advanceCentavos(detail)>0 && <>
+            <div className="staff-row"><span>Advance payment received</span><strong>{money(advanceCentavos(detail)/100)}</strong></div>
+            <div className="staff-row staff-total"><span>Balance due</span><strong>{money(detail.payment_status==='paid'?0:balanceCentavos(detail)/100)}</strong></div>
+          </>}
           {detail.paid_at && <p className="staff-hint">Payment recorded {when(detail.paid_at)}. This order is linked to one separate online sale.</p>}
           {detail.refunded_at && <p className="staff-hint">Full refund recorded {when(detail.refunded_at)}. The original sale remains in the ledger, with a separate reversing entry{detail.receipt?.refund?.id? ` (${detail.receipt.refund.id})` : ''}.</p>}
           {detail.retailInvoice?.status === 'active' && <section className="staff-payment" aria-label="Retail order invoice">
@@ -713,6 +718,12 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
             <TeamNotes key={detail.id} order={detail} canEdit={accessLevel==='full'} busy={busy} setBusy={setBusy}
               request={request} onEditing={setEditingNote}
               onVerified={verified=>setDetail(previous=>previous?.id===verified.id ? verified : previous)} />
+            {accessLevel==='full' && !detail.event_preorder_id && detail.payment_status==='unpaid' &&
+              ['accepted','preparing','ready','out_for_delivery','completed'].includes(detail.status) &&
+              <AdvancePayment key={detail.id+':'+(detail.advance_payment_version??0)} order={detail} request={request}
+                busy={busy||editingNote} setBusy={setBusy} onSaved={verified=>{
+                  setDetail(verified);setPaymentConfirmed(false);setPaymentReference('');void refresh()
+                }} />}
             <div className="staff-actions">
               <button type="button" disabled={busy || editingNote} onClick={()=>void openRetailInvoice(detail.retailInvoice)}>View invoice</button>
               <button type="button" disabled={busy || editingNote} onClick={()=>void printRetailInvoice()}>PRINT invoice · Download Word</button>
@@ -725,16 +736,18 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
           <div className="staff-actions">{(ACTIONS[detail.status]||[])
             .filter(action=>(action!=='out_for_delivery'||detail.fulfillment_type==='delivery')
               && (action!=='completed'||(detail.fulfillment_type==='pickup'&&detail.status==='ready')||(detail.fulfillment_type==='delivery'&&detail.status==='out_for_delivery'))
-              && (action!=='cancelled'||detail.payment_status!=='paid'))
+              && (action!=='cancelled'||(detail.payment_status!=='paid' && advanceCentavos(detail)===0)))
             .map(action=><button key={action} disabled={busy||(action==='accepted'&&(!detail.phone_verified_at||(detail.fulfillment_type==='delivery'&&!detail.delivery_quoted_at)))} onClick={()=>void updateStatus(action)}>{action==='completed'?(detail.fulfillment_type==='delivery'?'Mark delivered':'Mark picked up'):(ACTION_LABELS[action] || action.replaceAll('_',' '))}</button>)}</div>
+          {detail.payment_status==='unpaid' && advanceCentavos(detail)>0 &&
+            <p className="staff-hint">To cancel this order, first return the advance and record the return.</p>}
           {detail.payment_status==='unpaid' && ['accepted','preparing','ready','out_for_delivery','completed'].includes(detail.status) && <form className="staff-payment" onSubmit={recordPayment} ref={paymentAnchor} tabIndex={-1}>
-            <h3>Confirm payment and record online sale</h3>
-            <p className="staff-hint">Record this once, only after receiving and checking the full {money(detail.total)} payment. This automatically adds one separate online sale to Daily Sales, apart from the outlet POS.</p>
+            <h3>{advanceCentavos(detail)>0?'Record remaining balance':'Confirm payment and record online sale'}</h3>
+            <p className="staff-hint">Record this once, only after receiving and checking the {money(balanceCentavos(detail)/100)} {advanceCentavos(detail)>0?'remaining balance':'full payment'}. This automatically adds one separate online sale to Daily Sales, apart from the outlet POS.</p>
             <label>Payment method<select value={paymentMethod} onChange={event=>{setPaymentMethod(event.target.value);setPaymentReference('');setPaymentConfirmed(false)}}>
               {['Cash','GCash','Maya','Bank Transfer','QR PH'].map(method=><option key={method}>{method}</option>)}
             </select></label>
             {paymentMethod!=='Cash' && <label>Payment reference<input value={paymentReference} onChange={event=>setPaymentReference(event.target.value)} maxLength={120} required /></label>}
-            <label className="staff-payment-confirm"><input type="checkbox" checked={paymentConfirmed} onChange={event=>setPaymentConfirmed(event.target.checked)} /> I verified receipt of the full payment.</label>
+            <label className="staff-payment-confirm"><input type="checkbox" checked={paymentConfirmed} onChange={event=>setPaymentConfirmed(event.target.checked)} /> I verified this payment was received.</label>
             <button disabled={busy||!paymentConfirmed||paymentMethod!=='Cash'&&!paymentReference.trim()}>{busy?'Recording…':'Record paid online sale'}</button>
           </form>}
           {detail.payment_status==='paid' && ['accepted','preparing','ready','out_for_delivery','completed'].includes(detail.status) && <form className="staff-payment" onSubmit={recordRefund}>

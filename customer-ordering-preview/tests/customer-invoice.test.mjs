@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {customerRetailInvoiceHtml} from '../customer-invoice.mjs'
 
 const invoice = {
+  order_id:'sample-order',
   invoice_number:'RI-2026-ABCDEF123456',status:'active',
   issued_at:'2026-11-02T03:00:00Z',scheduled_at:'2026-11-03T03:00:00Z',
   customer_name:'Sample Customer',customer_phone:'09170000000',
@@ -58,4 +59,20 @@ test('paid regular and event invoices show the same stamp only for confirmed ful
     const html=customerRetailInvoiceHtml(row,order)
     assert.doesNotMatch(html,/>PAID<|Balance Due<\/span>/)
   }
+})
+
+test('an advance displays clearly and does not stamp the unpaid balance as PAID',()=>{
+  const order={id:invoice.order_id, status:'accepted',payment_status:'unpaid',advance_payment_amount:'50.00'}
+  const html=customerRetailInvoiceHtml(invoice,order)
+  assert.match(html,/PARTIALLY PAID/)
+  assert.match(html,/Advance Payment Received<\/span><span>₱50\.00/)
+  assert.match(html,/Balance Due<\/span><span>₱90\.00/)
+  assert.doesNotMatch(html,/invoice-paid-stamp">PAID/)
+  const cleared=customerRetailInvoiceHtml(invoice,{
+    ...order,payment_status:'paid',receipt:{sale_id:'paid',amount:invoice.total}
+  })
+  assert.match(cleared,/invoice-paid-stamp">PAID/)
+  assert.match(cleared,/Advance Payment Received/)
+  assert.match(cleared,/Final Payment Received/)
+  assert.match(cleared,/Balance Due<\/span><span>₱0\.00/)
 })

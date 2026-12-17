@@ -1,3 +1,4 @@
+import {advanceCentavos,paymentCentavos} from './AdvancePayment.jsx'
 import {chatText} from './chatAlerts.mjs'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import {callStaffOrdering} from './staffApi.mjs'
@@ -60,10 +61,14 @@ export default function RetailInvoiceCard({invoice,client,serviceUrl,publishable
   const [confirmed,setConfirmed]=useState(false)
   const [recording,setRecording]=useState(false)
   const paymentLock=useRef(false)
+  const advance=advanceCentavos(invoice.customer_orders)
+  const balance=paymentCentavos(invoice.total)-advance
+  const advanceVersion=invoice.customer_orders?.advance_payment_version ?? 0
+  useEffect(()=>{setConfirmed(false)},[advanceVersion,balance])
   const eligible=!archived && canRecordPayments && canMarkOnlineInvoicePaid(invoice)
   const validPayment=eligible && confirmed && ONLINE_PAYMENT_METHODS.includes(method) && (method==='Cash'||reference.trim())
   const label=archived ? (invoice.result_action==='deleted'?'DELETED':'VOIDED') :
-    invoice.customer_orders?.payment_status==='paid'?'PAID':invoice.customer_orders?.payment_status==='unpaid'?'UNPAID':'STATUS UNAVAILABLE'
+    invoice.customer_orders?.payment_status==='paid'?'PAID':invoice.customer_orders?.payment_status==='unpaid'?(advance?'PARTIALLY PAID':'UNPAID'):'STATUS UNAVAILABLE'
   async function print() {
     setPrinting(true);setError('')
     try {
@@ -88,9 +93,9 @@ export default function RetailInvoiceCard({invoice,client,serviceUrl,publishable
       const {order}=await request('staff-get')
       const current=order?.retailInvoice
       if (order?.id!==invoice.order_id || current?.id!==invoice.id || current.status!=='active' ||
-        Number(current.total)!==Number(invoice.total) || !canMarkOnlineInvoicePaid({customer_orders:order}))
+        Number(current.total)!==Number(invoice.total) || advanceCentavos(order)!==advance || (order.advance_payment_version??0)!==advanceVersion || !canMarkOnlineInvoicePaid({customer_orders:order}))
         throw new Error('This invoice or payment status changed. Refresh before recording anything.')
-      const saved=await request('staff-pay',{paymentMethod:method,referenceNumber:method==='Cash'?'':reference.trim()})
+      const saved=await request('staff-pay',{paymentMethod:method,amountCentavos:balance,expectedAdvanceVersion:advanceVersion,referenceNumber:method==='Cash'?'':reference.trim()})
       writeAcknowledged=true
       const {order:verified}=await request('staff-get')
       if (verified?.payment_status!=='paid' || verified.retailInvoice?.id!==invoice.id ||
@@ -119,14 +124,15 @@ export default function RetailInvoiceCard({invoice,client,serviceUrl,publishable
       </div>
       <div style={{textAlign:'right'}}><strong style={{fontSize:18}}>{money(invoice.total)}</strong>
         <div style={{fontSize:10,fontWeight:800,color:label==='PAID'?'#2d8a4e':'#555'}}>{label}</div>
+        {advance>0 && !archived && <small>Advance {money(advance/100)} · Balance {money(label==='PAID'?0:balance/100)}</small>}
       </div>
     </div>
     <span style={{color:'#254c71',background:'#e9f1f9',borderRadius:8,padding:'3px 7px',fontSize:10,fontWeight:800}}>ONLINE ORDER</span>
     {!archived && <button type="button" onClick={print} disabled={printing||recording||showPayment} style={{...buttonStyle,width:'auto',marginLeft:8}}>{printing?'Preparing…':'PRINT invoice'}</button>}
     {(chatAlert||chatTarget) && !archived && <button type="button" onClick={()=>onOpenChat?.(chatAlert||chatTarget)} style={{...buttonStyle,width:'auto',marginLeft:8,background:'#ffe7a3',color:'#442b07'}}>Open chat{chatAlert?` · ${chatText(chatAlert.unreadCount)}`:''}</button>}
-    {eligible && !showPayment && <button type="button" onClick={()=>{setError('');setShowPayment(true)}} disabled={printing} style={{...buttonStyle,width:'auto',marginLeft:8,background:'#216d42',color:'#fff'}}>Mark as Paid</button>}
+    {eligible && !showPayment && <button type="button" onClick={()=>{setError('');setShowPayment(true)}} disabled={printing} style={{...buttonStyle,width:'auto',marginLeft:8,background:'#216d42',color:'#fff'}}>{advance?'Record Balance':'Mark as Paid'}</button>}
     {eligible && showPayment && <form onSubmit={recordPayment} aria-label="Confirm received payment" style={{marginTop:10,padding:10,border:'1px solid #b9d3c3',borderRadius:8,display:'grid',gap:10,textAlign:'left'}}>
-      <strong>Record full payment of {money(invoice.total)}</strong>
+      <strong>{advance?'Record remaining balance':'Record full payment'} of {money(balance/100)}</strong>
       <small>This records a sale for {manilaInvoiceDay(new Date().toISOString())} (Philippine time). Do not use it if the sale was already recorded elsewhere or needs an earlier date.</small>
       <label style={paymentFieldLabelStyle}>Payment method
         <select style={paymentFieldStyle} value={method} disabled={recording} required onChange={event=>{setMethod(event.target.value);setReference('');setConfirmed(false)}}>
@@ -138,10 +144,10 @@ export default function RetailInvoiceCard({invoice,client,serviceUrl,publishable
       </label>}
       <label style={{display:'flex',alignItems:'flex-start',gap:8,fontSize:16,lineHeight:1.4}}>
         <input type="checkbox" style={{width:18,height:18,margin:'2px 0 0',flexShrink:0}} checked={confirmed} disabled={recording} onChange={event=>setConfirmed(event.target.checked)} />
-        <span>Full payment received and not yet recorded.</span>
+        <span>Payment received and not yet recorded.</span>
       </label>
       <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-        <button type="submit" disabled={recording||!validPayment} style={{...buttonStyle,width:'auto'}}>{recording?'Recording…':'Confirm full payment'}</button>
+        <button type="submit" disabled={recording||!validPayment} style={{...buttonStyle,width:'auto'}}>{recording?'Recording…':advance?'Confirm balance payment':'Confirm full payment'}</button>
         <button type="button" disabled={recording} onClick={resetPayment} style={{...buttonStyle,width:'auto'}}>Cancel</button>
       </div>
     </form>}
