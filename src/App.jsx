@@ -46292,8 +46292,8 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  }
 
  const getDryPremixGramsPerPiece = (variantName) => {
-  if (variantName === CHRISTMAS_20_BOX.forecastLabel) return 0
-  const name = String(variantName || '').trim()
+  const name = CHRISTMAS_20_BOX.components.some(([component]) => component === variantName)
+   ? CHRISTMAS_20_BOX.premixVariant : String(variantName || '').trim()
   const normalizedName = typeof normalizeDonutVariantName === 'function'
    ? normalizeDonutVariantName(name)
    : name
@@ -46417,7 +46417,11 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
 
  const invoicePieces = safeNum(forecastRows.reduce((s,r)=>s+safeNum(r.invoicePieces,0),0),0)
  const onlinePieces = safeNum(onlineSummary?.totalPieces,0)
- const christmas20Packing = forecastRows.find(row => row.variant_name === CHRISTMAS_20_BOX.forecastLabel)?.total || 0
+ const christmas20ManualBoxes = forecastInvoices.flatMap(invoice => invoice.seasonal_box_items || [])
+  .reduce((total,item) => total + (seasonalBoxFor(item)?.code === CHRISTMAS_20_BOX.code ? safeNum(item.quantity,0) : 0),0)
+ const christmas20Packing = christmas20ManualBoxes + safeNum(onlineSummary?.christmas20BoxCount,0)
+ const christmas20Premix = CHRISTMAS_20_BOX.pieces * getDryPremixGramsPerPiece(CHRISTMAS_20_BOX.premixVariant)
+ const christmas20Breakdown = CHRISTMAS_20_BOX.components.map(([name,n]) => `${n} ${name.replace(/^Christmas /,'')}`).join(' · ')
  const totalPieces = safeNum((forecastRows || []).reduce((s,r)=>s+getForecastRowTotal(r),0),0)
  const totalDryPremixG = safeNum((forecastRows || []).reduce((s,r)=>s+(getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)),0),0)
  const totalDryPremixKg = (safeNum(totalDryPremixG,0)/1000).toFixed(2)
@@ -46461,6 +46465,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
    const freshSummary = summarizeAcceptedOnlineOrders(data, forecastDate)
    const countsMatch = freshSummary.orderCount === onlineSummary?.orderCount
     && freshSummary.totalPieces === onlineSummary?.totalPieces
+    && freshSummary.christmas20BoxCount === onlineSummary?.christmas20BoxCount
     && Object.keys(freshSummary.piecesByVariant).length === Object.keys(onlineSummary?.piecesByVariant || {}).length
     && Object.entries(freshSummary.piecesByVariant).every(([name,pieces]) => onlineSummary?.piecesByVariant?.[name] === pieces)
     && Object.keys(freshSummary.unallocatedPiecesByVariant).length === Object.keys(onlineSummary?.unallocatedPiecesByVariant || {}).length
@@ -46501,14 +46506,14 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
    '<div style="border:3px solid #178b3d;border-radius:12px;padding:13px;text-align:center;background:#f0faf2;margin-bottom:11px"><div style="font-size:58px;line-height:1;font-weight:900;color:#178b3d">'+esc(totalDryPremixKg)+' KG</div></div>'+
    '<div style="border:2px solid #e22;border-radius:9px;padding:6px;text-align:center;margin-bottom:11px"><div style="font-size:12px;font-weight:700">TOTAL PIECES (INVOICES '+fmt(invoicePieces)+' + ONLINE '+fmt(onlinePieces)+')</div><div style="font-size:38px;line-height:1;font-weight:900;color:#d91c1c">'+fmt(totalPieces)+' pcs</div></div>'+
    (seasonalPackingText ? '<div style="font-size:17px;font-weight:700;padding:8px;background:#fff9e6;margin-bottom:8px">CHRISTMAS PACKING: '+esc(seasonalPackingText)+' (included in variety totals)</div>' : '')+
-   (christmas20Packing ? '<div style="font-size:16px;font-weight:700;padding:8px;background:#fff9e6;margin-bottom:8px">CHRISTMAS 20-PC BOXES: '+fmt(christmas20Packing / CHRISTMAS_20_BOX.pieces)+' boxes · '+fmt(christmas20Packing)+' pcs already counted. Weigh premix separately.</div>' : '')+
+   (christmas20Packing ? '<div style="font-size:16px;font-weight:700;padding:8px;background:#fff9e6;margin-bottom:8px">CHRISTMAS 20-PC BOXES: '+fmt(christmas20Packing)+' boxes · '+fmt(christmas20Packing * CHRISTMAS_20_BOX.pieces)+' pcs · '+fmt(christmas20Packing * christmas20Premix)+' g premix, already counted.</div>' : '')+
    '<div style="font-size:13px;text-align:center;margin-bottom:5px">Screen capacities vary by product. Grouped screen cells show combined varieties.</div>'+
    '<table style="width:86%;margin:0 auto;border-collapse:collapse;table-layout:fixed;font-size:22px"><thead><tr><th style="text-align:left;background:#d91c1c;color:white;padding:10px 14px;width:52%">VARIANT</th><th style="text-align:right;background:#d91c1c;color:white;padding:10px 14px;width:22%">PIECES</th><th style="text-align:right;background:#d91c1c;color:white;padding:10px 14px;width:26%">SCREENS</th></tr></thead><tbody>'+rowHtml+'</tbody><tfoot><tr><td style="border-top:3px solid #d91c1c;padding:8px 9px;font-weight:900">TOTAL</td><td style="border-top:3px solid #d91c1c;padding:8px 9px;text-align:right;font-weight:900;color:#d91c1c">'+fmt(totalPieces)+'</td><td style="border-top:3px solid #d91c1c"></td></tr></tfoot></table>'+
    '<div style="margin-top:28px;padding-top:18px;border-top:2px solid #888;display:flex;justify-content:space-between;font-size:12px;font-weight:700"><span>Prepared by: __________________</span><span>Checked by: __________________</span></div></div>'
   document.body.appendChild(node)
-  node.firstElementChild.querySelectorAll('tbody td').forEach(cell => { cell.style.padding=seasonalPacking.length?'12px 16px':'16px 16px'; cell.style.border='1.5px solid #a9a9a9'; cell.style.fontWeight='700'; cell.style.fontSize='24px'; cell.style.lineHeight='1.08' })
-  node.firstElementChild.querySelectorAll('tbody td.q').forEach(cell => { cell.style.textAlign='right'; cell.style.fontWeight='900'; cell.style.color='#d91c1c'; cell.style.borderLeft='2.5px solid #777'; cell.style.fontSize='25px' })
-  node.firstElementChild.querySelectorAll('tbody td.screen').forEach(cell => { cell.style.textAlign='center'; cell.style.verticalAlign='middle'; cell.style.fontWeight='900'; cell.style.color='#d91c1c'; cell.style.background='#fff9e6'; cell.style.fontSize='30px' })
+  node.firstElementChild.querySelectorAll('tbody td').forEach(cell => { cell.style.padding=christmas20Packing?'8px 16px':seasonalPacking.length?'12px 16px':'16px 16px'; cell.style.border='1.5px solid #a9a9a9'; cell.style.fontWeight='700'; cell.style.fontSize=christmas20Packing?'21px':'24px'; cell.style.lineHeight='1.08' })
+  node.firstElementChild.querySelectorAll('tbody td.q').forEach(cell => { cell.style.textAlign='right'; cell.style.fontWeight='900'; cell.style.color='#d91c1c'; cell.style.borderLeft='2.5px solid #777'; cell.style.fontSize=christmas20Packing?'22px':'25px' })
+  node.firstElementChild.querySelectorAll('tbody td.screen').forEach(cell => { cell.style.textAlign='center'; cell.style.verticalAlign='middle'; cell.style.fontWeight='900'; cell.style.color='#d91c1c'; cell.style.background='#fff9e6'; cell.style.fontSize=christmas20Packing?'26px':'30px' })
 
   const canvas = await html2canvas(node.firstElementChild,{scale:3,backgroundColor:'#fff',useCORS:true,logging:false,width:1300,height:1700})
   const base64 = canvas.toDataURL('image/png',1).split(',')[1]
@@ -46578,9 +46583,11 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  {seasonalPacking.map(row => <p key={row.code} style={{ fontSize:'12px', margin:'6px 0' }}>{row.boxes.toLocaleString('en-PH')} × {row.pieces}-piece box: <b>{row.shellPieces} Shells + {row.ringPieces} Rings</b> ({row.totalPieces} donuts)</p>)}
  <p style={{ fontSize:'11px', margin:'5px 0 0', color:'#555' }}>These Christmas pieces are already included in the Shells and Rings totals below. Decorate and pack separately; do not add them again.</p>
  </div>}
- {christmas20Packing > 0 && <p style={{ background:'#fff9e6', border:'1px solid #f5c518', borderRadius:'9px', padding:'12px', fontSize:'12px' }}>
- <strong>Christmas 20-piece boxes:</strong> {(christmas20Packing / CHRISTMAS_20_BOX.pieces).toLocaleString('en-PH')} boxes ({christmas20Packing.toLocaleString('en-PH')} donuts already included). Weigh their premix separately.
- </p>}
+ <div style={{ background:'#fff9e6', border:'1px solid #f5c518', borderRadius:'9px', padding:'12px', fontSize:'12px' }}>
+ <strong>Christmas 20-piece boxes:</strong> {onlineForecastReady ? `${christmas20Packing.toLocaleString('en-PH')} for this date` : `${christmas20ManualBoxes.toLocaleString('en-PH')} invoiced · online count not yet verified`}.
+ <br />Per box: {christmas20Breakdown}. {christmas20Premix.toLocaleString('en-PH')} g dry premix per box.
+ {christmas20Packing > 0 && ' Pieces and premix are already included in the totals.'}
+ </div>
  {sagsTransfersLoadError && <p role="alert" style={{ color:'#b91c1c', fontWeight:'bold', fontSize:'12px' }}>{sagsTransfersLoadError} <button type="button" onClick={loadSagsTransfers}>Retry</button></p>}
  {forecastInvoices.length === 0 && (!onlineSummary || onlineSummary.orderCount === 0)? (
  <div style={{ textAlign:'center', padding:'24px', color:'#aaa' }}>
@@ -46618,7 +46625,7 @@ const grams = getDryPremixGramsPerPiece(r.variant_name)*getForecastRowTotal(r)
  <td rowSpan={screenGroup.rowSpan} style={{ borderTop:'1px solid #f0f0f0' }} />
  <td rowSpan={screenGroup.rowSpan} title={`${screenGroup.label}: ${screenGroup.pieces.toLocaleString('en-PH')} pieces = ${formatScreens(screenGroup.pieces, screenGroup.capacity)}`} style={{ padding:'7px 2px', border:'1px solid #f2dcba', background:'#fff9e6', textAlign:'center', verticalAlign:'middle', fontWeight:'bold', color:'#ca1b1b', fontSize:'15px', whiteSpace:'nowrap' }}>{formatScreens(screenGroup.pieces, screenGroup.capacity)}</td>
  </> : !screenGroupedKeys.has(key) && <><td style={{ borderTop:'1px solid #f0f0f0' }} /><td style={{ borderTop:'1px solid #f0f0f0' }} /></>}
- <td style={{ padding:'7px 12px', borderTop:'1px solid #f0f0f0', textAlign:'right', color:'#2d8a4e', fontWeight:'bold', fontSize:'12px' }}>{r.variant_name === CHRISTMAS_20_BOX.forecastLabel ? 'Weigh separately' : grams>=1000?kg+' kg':grams.toFixed(0)+' g'}</td>
+ <td style={{ padding:'7px 12px', borderTop:'1px solid #f0f0f0', textAlign:'right', color:'#2d8a4e', fontWeight:'bold', fontSize:'12px' }}>{grams>=1000?kg+' kg':grams.toFixed(0)+' g'}</td>
  </tr>
  {r === smallDonutLastRow && (
  <tr style={{ background:'#fff9e6', borderTop:'2px solid #ca1b1b' }}>

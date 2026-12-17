@@ -18,7 +18,7 @@ const NAMED_VARIANTS = {
 
 export function productionVariantForProduct(productId) {
   const id = String(productId || '').trim().replace(/^event-(?:extra-)?/,'')
-  if (id === CHRISTMAS_20_BOX.code) return CHRISTMAS_20_BOX.forecastLabel
+  if (id === CHRISTMAS_20_BOX.code) return CHRISTMAS_20_BOX.name
   if (id === 'assorted-bites-62') return 'Assorted Bites'
   if (id === 'assorted-rings-6' || id === 'assorted-rings-12') return 'Rings'
   if (id === 'assorted-circlets-12' || id === 'assorted-circlets-20') return 'Glazed Circlets'
@@ -49,6 +49,7 @@ export function summarizeAcceptedOnlineOrders(payload, requestedDate) {
   const ordersWithItems = new Set()
   const itemKeys = new Set()
   let totalPieces = 0
+  let christmas20BoxCount = 0
   for (const item of payload.items) {
     if (!orderIds.has(item?.order_id)) throw new Error('Online forecast contains an item outside the selected orders.')
     const itemKey = `${item.order_id}:${item.product_id}`
@@ -77,13 +78,20 @@ export function summarizeAcceptedOnlineOrders(payload, requestedDate) {
     }
     const pieces = quantity * piecesPerUnit
     if (!Number.isSafeInteger(pieces)) throw new Error('Online forecast quantity is too large.')
-    piecesByVariant.set(variant, (piecesByVariant.get(variant) || 0) + pieces)
+    if (item.product_id === CHRISTMAS_20_BOX.code) {
+      christmas20BoxCount += quantity
+      for (const [name, perBox] of CHRISTMAS_20_BOX.components) {
+        piecesByVariant.set(name, (piecesByVariant.get(name) || 0) + quantity * perBox)
+      }
+    } else {
+      piecesByVariant.set(variant, (piecesByVariant.get(variant) || 0) + pieces)
+    }
     if (String(item.product_id).startsWith('assorted-')) {
       unallocatedPiecesByVariant.set(variant, (unallocatedPiecesByVariant.get(variant) || 0) + pieces)
     }
     totalPieces += pieces
   }
   if (ordersWithItems.size !== orderIds.size) throw new Error('An accepted online order has no item snapshots.')
-  return {orderCount:orderIds.size, totalPieces, piecesByVariant:Object.fromEntries(piecesByVariant), unallocatedPiecesByVariant:Object.fromEntries(unallocatedPiecesByVariant)}
+  return {orderCount:orderIds.size, totalPieces, christmas20BoxCount, piecesByVariant:Object.fromEntries(piecesByVariant), unallocatedPiecesByVariant:Object.fromEntries(unallocatedPiecesByVariant)}
 }
 

@@ -1,7 +1,12 @@
 // Sales and POS quantities are BOXES. Only production planning expands them.
 export const CHRISTMAS_20_BOX = Object.freeze({
   name:'Christmas Donut Box · 20 pcs', code:'christmas-donut-box-20', printLabel:'Christmas 20pc BOX',
-  aliases:[], price:270, pieces:20, forecastLabel:'Christmas Donut Box (premix weighed separately)',
+  aliases:[], price:270, pieces:20, premixVariant:'Glazed Circlets',
+  components:Object.freeze([
+    Object.freeze(['Glazed Circlets',11]), Object.freeze(['Christmas Snowflakes',2]),
+    Object.freeze(['Christmas Candy Canes',2]), Object.freeze(['Christmas Snowman',1]),
+    Object.freeze(['Christmas Gingerbread',1]), Object.freeze(['Christmas Small Shells',3]),
+  ]),
 })
 export const SEASONAL_BOXES = Object.freeze([
   Object.freeze({ name:'Christmas Donuts - 6-piece box', code:'SPOOKY-6', printLabel:'Christmas 6pc BOX', aliases:['Spooky Donuts - 6-piece box','Spooky 6pc BOX'], price:160, pieces:6, shells:3, rings:3 }),
@@ -27,13 +32,7 @@ export function expandSeasonalProductionItems(items = [], variants = []) {
   return items.flatMap(item => {
     const box = seasonalBoxFor(item)
     if (!box) return [item]
-    if (box.forecastLabel) return [{
-      variant_name:box.forecastLabel,
-      quantity:(Number(item.quantity) || 0) * box.pieces,
-      seasonal_pieces:(Number(item.quantity) || 0) * box.pieces,
-      seasonal_box_name:box.name,
-    }]
-    return [['Shells', box.shells], ['Rings', box.rings]].map(([name, pieces]) => ({
+    return (box.components || [['Shells', box.shells], ['Rings', box.rings]]).map(([name, pieces]) => ({
       variant_id:variants.find(variant => key(variant.name || variant.variant_name) === key(name))?.id || null,
       variant_name:name,
       quantity:(Number(item.quantity) || 0) * pieces,
@@ -43,7 +42,7 @@ export function expandSeasonalProductionItems(items = [], variants = []) {
   })
 }
 export function seasonalPackingSummary(items = []) {
-  return SEASONAL_BOXES.filter(box => !box.forecastLabel).map(box => {
+  return SEASONAL_BOXES.filter(box => !box.components).map(box => {
     const boxes = items.filter(item => seasonalBoxFor(item)?.code === box.code).reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)
     return { ...box, boxes, shellPieces:boxes * box.shells, ringPieces:boxes * box.rings, totalPieces:boxes * box.pieces }
   }).filter(row => row.boxes > 0)

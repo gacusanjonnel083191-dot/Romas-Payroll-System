@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import { CHRISTMAS_20_BOX, SEASONAL_BOXES, seasonalBoxFor, assertWholeSeasonalBoxes, physicalDonutQuantity, expandSeasonalProductionItems, seasonalPackingSummary } from '../src/seasonalBoxPolicy.js'
+import { summarizeAcceptedOnlineOrders } from '../src/customerOrderForecast.js'
 import { filterProductionForecastInvoices } from '../src/productionForecastPolicy.js'
 import { formatProductionScreens } from '../src/productionScreenBreakdown.js'
 const six = SEASONAL_BOXES[0], twelve = SEASONAL_BOXES[1]
@@ -80,7 +81,7 @@ test('main forecast expands selected invoices and internal transfers; production
  const runForecast=(onlineEnabled,onlineSummary,deliveryInvoices=[invoice])=>{
   const ctx=vm.createContext({CHRISTMAS_20_BOX,SEASONAL_BOXES,seasonalBoxFor,expandSeasonalProductionItems,seasonalPackingSummary,filterProductionForecastInvoices,formatProductionScreens,sagsTransfersAsForecastDeliveries:()=>[],sagsTransfers:[],resellers:[],donutVariants:[...variants,...SEASONAL_BOXES.map(box=>({id:box.code,name:box.name}))],productionForecastExcludedInvoiceIds:[],deliveryInvoices,forecastDate:'2026-11-01',safeNum:(n,d=0)=>Number.isFinite(Number(n))?Number(n):d,isInvoiceExcludedFromProductionForecast:()=>false,compareDonutVariantRowsByGuide:()=>0,ONLINE_FORECAST_ENABLED:onlineEnabled,onlineForecast:{status:'ready',date:'2026-11-01',summary:onlineSummary}})
   vm.runInContext(source.slice(a,b),ctx)
-  vm.runInContext(source.slice(x,y)+';this.result={rows:forecastRows,totalPieces,totalDryPremixG,seasonalPacking,smallDonutPieces,onlinePieces,christmas20Packing}',ctx)
+  vm.runInContext(source.slice(x,y)+';this.result={rows:forecastRows,totalPieces,totalDryPremixG,seasonalPacking,smallDonutPieces,onlinePieces,christmas20Packing,christmas20Premix,getDryPremixGramsPerPiece}',ctx)
   return ctx.result
  }
  const ctx={result:runForecast(false,null)}
@@ -101,14 +102,24 @@ test('main forecast expands selected invoices and internal transfers; production
  assert(!assorted.rows.some(row=>row.variant_name.includes('Assorted')))
  assert.equal(assorted.totalPieces,60)
  const manualItem = {variant_name:CHRISTMAS_20_BOX.name,quantity:2,retail_price:270,total_price:540}
- const combined=runForecast(true,{orderCount:1,totalPieces:20,piecesByVariant:{[CHRISTMAS_20_BOX.forecastLabel]:20}},[{...invoice,delivery_invoice_items:[...invoice.delivery_invoice_items,manualItem]}])
- const seasonal=combined.rows.find(row=>row.variant_name===CHRISTMAS_20_BOX.forecastLabel)
- assert.equal(seasonal.total,60)
- assert.equal(seasonal.invoicePieces,40)
- assert.equal(seasonal.onlinePieces,20)
- assert.equal(combined.christmas20Packing,60)
+ const date='2026-11-01'
+ const onlineSummary=summarizeAcceptedOnlineOrders({ok:true,date,orders:[{id:'online',status:'accepted',scheduled_at:'2026-11-01T10:00:00+08:00'}],items:[{order_id:'online',product_id:CHRISTMAS_20_BOX.code,quantity:1,pieces_per_unit:20}]},date)
+ const combined=runForecast(true,onlineSummary,[{...invoice,delivery_invoice_items:[...invoice.delivery_invoice_items,manualItem]}])
+ const expected={'Glazed Circlets':11,'Christmas Snowflakes':2,'Christmas Candy Canes':2,'Christmas Snowman':1,'Christmas Gingerbread':1,'Christmas Small Shells':3}
+ for (const [name,perBox] of Object.entries(expected)) {
+   const row=combined.rows.find(row=>row.variant_name===name)
+   assert.equal(row.total,3*perBox)
+   assert.equal(row.invoicePieces,2*perBox)
+   assert.equal(row.onlinePieces,perBox)
+   assert.equal(combined.getDryPremixGramsPerPiece(name),11.7)
+ }
+ assert.equal(combined.rows.find(row=>row.variant_name==='Shells').total,11)
+ assert.equal(combined.getDryPremixGramsPerPiece('Shells'),27)
+ assert.equal(combined.christmas20Packing,3)
+ assert.equal(combined.christmas20Premix,234)
  assert.equal(combined.totalPieces,94)
- assert.equal(combined.totalDryPremixG,918)
+ assert.ok(Math.abs(combined.totalDryPremixG - 1620) < 1e-8)
+ assert.equal(runForecast(false,null,[]).christmas20Packing,0)
  assert.equal(physicalDonutQuantity(manualItem),40)
  assert.throws(()=>assertWholeSeasonalBoxes([{...manualItem,quantity:1.5}]))
  assert.equal(manualItem.total_price,540)

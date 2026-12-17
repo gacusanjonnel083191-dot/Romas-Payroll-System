@@ -17,11 +17,13 @@ test('Christmas box uses the same price and piece count in catalog, cart and ser
  const priced=pricedItems([{id,quantity:2,price:1}],menu);assert.equal(priced.subtotal,540);assert.equal(priced.lines[0].piecesPerUnit,20);
  const featured=readFileSync(new URL('../main.js',import.meta.url),'utf8');assert.match(featured,/\['christmas-donut-box-20','assorted-circlets-20','assorted-bites-62'\]/);
 });
-test('production reports accepted boxes as a separate line, with 20 pieces per box',()=>{
+test('production expands each accepted Christmas box into exactly 20 specified pieces',()=>{
  const date='2026-12-20',base={ok:true,date,orders:[{id:'x',status:'accepted',scheduled_at:'2026-12-20T09:00:00+08:00'}]};
  const item={order_id:'x',product_id:id,product_name:p.name,quantity:2,pieces_per_unit:20};
  const result=summarizeAcceptedOnlineOrders({...base,items:[item]},date);
- assert.equal(result.totalPieces,40);assert.deepEqual(result.piecesByVariant,{'Christmas Donut Box (premix weighed separately)':40});
+ assert.equal(result.totalPieces,40);assert.equal(result.christmas20BoxCount,2);
+ assert.deepEqual(result.piecesByVariant,{'Glazed Circlets':22,'Christmas Snowflakes':4,'Christmas Candy Canes':4,'Christmas Snowman':2,'Christmas Gingerbread':2,'Christmas Small Shells':6});
+ assert.deepEqual(result.unallocatedPiecesByVariant,{});
  assert.throws(()=>summarizeAcceptedOnlineOrders({...base,items:[{...item,pieces_per_unit:2}]},date),/20 pieces/);
 });
 test('online invoice shows box and physical piece counts without adjusting the amount',()=>{
