@@ -115,6 +115,10 @@ PRODUCTS.push({
   groupId:'christmas-donut-box', groupName:'Christmas Donut Box', optionLabel:'20 pcs',
   cleanImage:'./assets/products/christmas-donut-box-20.webp',
 });
+PRODUCTS.unshift(
+  {"id": "christmas-gift-box-6", "name": "Christmas Gift Box · 6 pcs", "price": 160, "unitLabel": "box of 6", "piecesPerUnit": 6, "type": "box", "category": "Box sets", "groupId": "christmas-gift-box-6", "groupName": "Christmas Gift Box", "optionLabel": "6 pcs", "cleanImage": "./assets/products/christmas-gift-box-6.webp", "photoDisclosure": "AI-assisted mockup. Handmade donuts may vary."},
+  {"id": "christmas-family-box-12", "name": "Christmas Family Box · 12 pcs", "price": 315, "unitLabel": "box of 12", "piecesPerUnit": 12, "type": "box", "category": "Box sets", "groupId": "christmas-family-box-12", "groupName": "Christmas Family Box", "optionLabel": "12 pcs", "cleanImage": "./assets/products/christmas-family-box-12.webp", "photoDisclosure": "AI-assisted mockup. Handmade donuts may vary."}
+);
 for (const product of PRODUCTS) {
   product.cleanImage ??= PRODUCT_IMAGES[product.id];
   if (isChristmasPartyItem(product.id)) {

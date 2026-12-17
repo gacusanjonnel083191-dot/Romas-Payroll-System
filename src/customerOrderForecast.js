@@ -1,5 +1,10 @@
 import { CHRISTMAS_20_BOX } from './seasonalBoxPolicy.js'
 
+// These are the new photographed gift assortments, not the legacy manual invoice boxes.
+const CHRISTMAS_MENU_BOXES = {
+  'christmas-gift-box-6': {variant:'Christmas Gift Box 6 pcs (premix weighed separately)',pieces:6},
+  'christmas-family-box-12': {variant:'Christmas Family Box 12 pcs (premix weighed separately)',pieces:12},
+}
 const RING_IDS = new Set([
   'double-choco','nuts-kisses','choco-almonds','choco-nut','green-tealiscious',
   'cookie-crumble','cookies-cream','choco-drizzle','snow-sprinkle',
@@ -18,6 +23,7 @@ const NAMED_VARIANTS = {
 
 export function productionVariantForProduct(productId) {
   const id = String(productId || '').trim().replace(/^event-(?:extra-)?/,'')
+  if (Object.hasOwn(CHRISTMAS_MENU_BOXES,id)) return CHRISTMAS_MENU_BOXES[id].variant
   if (id === CHRISTMAS_20_BOX.code) return CHRISTMAS_20_BOX.name
   if (id === 'assorted-bites-62') return 'Assorted Bites'
   if (id === 'assorted-rings-6' || id === 'assorted-rings-12') return 'Rings'
@@ -75,6 +81,10 @@ export function summarizeAcceptedOnlineOrders(payload, requestedDate) {
     }
     if (item.product_id === CHRISTMAS_20_BOX.code && piecesPerUnit !== CHRISTMAS_20_BOX.pieces) {
       throw new Error('Christmas Donut Box must have 20 pieces per box.')
+    }
+    const menuBox = Object.hasOwn(CHRISTMAS_MENU_BOXES,item.product_id) ? CHRISTMAS_MENU_BOXES[item.product_id] : null
+    if (menuBox && piecesPerUnit !== menuBox.pieces) {
+      throw new Error(`Christmas box must have ${menuBox.pieces} pieces per box.`)
     }
     const pieces = quantity * piecesPerUnit
     if (!Number.isSafeInteger(pieces)) throw new Error('Online forecast quantity is too large.')

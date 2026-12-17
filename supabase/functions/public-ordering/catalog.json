@@ -606,5 +606,21 @@
     "unitLabel": "box of 20",
     "piecesPerUnit": 20,
     "type": "box"
+  },
+  {
+    "id": "christmas-gift-box-6",
+    "name": "Christmas Gift Box · 6 pcs",
+    "price": 160,
+    "unitLabel": "box of 6",
+    "piecesPerUnit": 6,
+    "type": "box"
+  },
+  {
+    "id": "christmas-family-box-12",
+    "name": "Christmas Family Box · 12 pcs",
+    "price": 315,
+    "unitLabel": "box of 12",
+    "piecesPerUnit": 12,
+    "type": "box"
   }
 ]

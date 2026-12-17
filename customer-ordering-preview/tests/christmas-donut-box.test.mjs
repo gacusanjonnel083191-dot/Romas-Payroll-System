@@ -36,3 +36,29 @@ test('online invoice shows box and physical piece counts without adjusting the a
  assert.match(html,/₱540\.00/)
  assert.doesNotMatch(customerRetailInvoiceHtml({...invoice,items:[{...invoice.items[0],product_id:'assorted-circlets-20'}] }),/40 donuts total/)
 });
+
+test('new 6- and 12-piece boxes have separate cards, photos and server-authoritative prices',()=>{
+ const expected=[['christmas-gift-box-6',6,160],['christmas-family-box-12',12,315]];
+ const groups=catalogCards('box','Christmas');
+ assert.deepEqual(groups.slice(0,2).map(g=>g.id),expected.map(x=>x[0]));
+ for(const [sku,pieces,price] of expected) {
+  const product=findProduct(sku);
+  assert.equal(product.price,price);
+  assert.equal(product.piecesPerUnit,pieces);
+  assert.equal(groups.find(g=>g.id===sku).variants.length,1);
+  assert.ok(existsSync(new URL('../'+product.cleanImage,import.meta.url)));
+  assert.match(product.photoDisclosure,/AI-assisted/);
+ }
+ const cart=Object.fromEntries(expected.map(([sku])=>[sku,2]));
+ assert.equal(cartSubtotal(expected.map(([sku])=>findProduct(sku)),cart),950);
+ const priced=pricedItems(expected.map(([sku])=>({id:sku,quantity:2,price:1})),menu);
+ assert.equal(priced.subtotal,950);
+ assert.deepEqual(priced.lines.map(x=>x.piecesPerUnit),[6,12]);
+ const date='2026-12-20';
+ const orders=[{id:'christmas-two',status:'accepted',scheduled_at:'2026-12-20T09:00:00+08:00'}];
+ const items=expected.map(([sku,pieces])=>({order_id:orders[0].id,product_id:sku,quantity:2,pieces_per_unit:pieces}));
+ const result=summarizeAcceptedOnlineOrders({ok:true,date,orders,items},date);
+ assert.equal(result.totalPieces,36);
+ assert.deepEqual(Object.values(result.piecesByVariant),[12,24]);
+ assert.throws(()=>summarizeAcceptedOnlineOrders({ok:true,date,orders,items:[{...items[0],pieces_per_unit:20}]},date),/6 pieces/);
+});

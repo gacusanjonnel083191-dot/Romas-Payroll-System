@@ -99,7 +99,7 @@ test('uploaded menu prices calculate mixed piece and box quantities', () => {
 
 test('box cards group all sizes without losing or duplicating orderable products', () => {
   const cards = catalogCards('box');
-  assert.equal(cards.length, 13);
+  assert.equal(cards.length, 15);
   assert.deepEqual(cards.flatMap(card => card.variants.map(p => p.id)), PRODUCTS.filter(p => p.type === 'box').map(p => p.id));
   assert.deepEqual(cards.find(p => p.name === 'Assorted Rings').variants.map(p => [p.optionLabel,p.price]), [['6 pcs',150],['12 pcs',300]]);
   assert.deepEqual(cards.find(p => p.name === 'Assorted Circlets').variants.map(p => [p.optionLabel,p.price]), [['12 pcs',156],['20 pcs',christmasPartyPrice('assorted-circlets-20',260)]]);

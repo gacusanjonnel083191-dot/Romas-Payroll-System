@@ -24,5 +24,5 @@ test('Manila midnight changes both box prices; checkout rejects an outdated quot
 test('two bites boxes and one circlets box carry the full piece count into production', () => {
   const date='2026-12-17';
   const p={ok:true,date,orders:[{id:'test',status:'accepted',scheduled_at:'2026-12-17T09:00:00+08:00'}],items:price('2026-12-15T21:15:00+08:00').lines.map(l=>({order_id:'test',product_id:l.id,quantity:l.quantity,pieces_per_unit:l.piecesPerUnit}))};
-  assert.deepEqual(summarizeAcceptedOnlineOrders(p,date),{orderCount:1,totalPieces:144,piecesByVariant:{'Glazed Circlets':20,'Assorted Bites':124},unallocatedPiecesByVariant:{'Glazed Circlets':20,'Assorted Bites':124}});
+  assert.deepEqual(summarizeAcceptedOnlineOrders(p,date),{orderCount:1,totalPieces:144,christmas20BoxCount:0,piecesByVariant:{'Glazed Circlets':20,'Assorted Bites':124},unallocatedPiecesByVariant:{'Glazed Circlets':20,'Assorted Bites':124}});
 });
