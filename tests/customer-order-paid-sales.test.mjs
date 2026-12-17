@@ -95,3 +95,36 @@ test('digital reference cannot be reused and linked sales resist direct edits', 
     await assert.rejects(db.query('select * from public.customer_record_paid_sale($1,$2,$3,$4)', [secondOrder,'Cash',null,actor]), /permission denied/)
   } finally { await db.close() }
 })
+
+test('recording payment follows the active linked account’s online ordering permission', async () => {
+  const db = await database()
+  try {
+    await db.exec(`alter table public.admin_users add column auth_user_id uuid default gen_random_uuid();
+      create table public.customer_order_staff_permissions(admin_user_id uuid primary key, access_level text);
+      grant select on public.customer_order_staff_permissions to service_role;`)
+    const completion = await readFile(new URL('../supabase/migrations/20261030090000_customer_order_completion.sql',import.meta.url),'utf8')
+    await db.exec(completion.slice(completion.indexOf('create or replace function public.customer_record_paid_sale')))
+    const fix = await readFile(new URL('../supabase/migrations/20261215120000_online_order_payment_staff_access.sql', import.meta.url),'utf8')
+    await db.exec(fix)
+    await db.exec(fix)
+    const pay = () => db.query('select * from public.customer_record_paid_sale($1,$2,$3,$4)', [order,'Cash',null,actor])
+    async function expectDenied() {
+      await db.exec('set role service_role')
+      await assert.rejects(pay(), /Authorized ordering staff only/)
+      await db.exec('reset role')
+    }
+    await expectDenied()
+    await db.query("insert into public.customer_order_staff_permissions values($1,'view')",[actor])
+    await expectDenied()
+    await db.exec("update public.customer_order_staff_permissions set access_level='full'; update public.admin_users set role='hr',is_active=false")
+    await expectDenied()
+    await db.exec('update public.admin_users set is_active=true,auth_user_id=null')
+    await expectDenied()
+    await db.exec("update public.admin_users set auth_user_id=gen_random_uuid(); update public.customer_orders set status='completed'; set role service_role")
+    const first = (await pay()).rows[0]
+    assert.equal(first.reused,false)
+    assert.deepEqual((await pay()).rows[0],{sale_id:first.sale_id,reused:true})
+    assert.equal((await db.query('select payment_status from public.customer_orders')).rows[0].payment_status,'paid')
+    assert.equal((await db.query('select count(*)::int as n from public.daily_sales_online_payments')).rows[0].n,1)
+  } finally { await db.close() }
+})
