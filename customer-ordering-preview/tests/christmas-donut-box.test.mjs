@@ -15,7 +15,7 @@ test('Christmas box uses the same price and piece count in catalog, cart and ser
  assert.ok(existsSync(new URL('../'+p.cleanImage,import.meta.url)));
  assert.equal(cartSubtotal([p],{[id]:2}),540);
  const priced=pricedItems([{id,quantity:2,price:1}],menu);assert.equal(priced.subtotal,540);assert.equal(priced.lines[0].piecesPerUnit,20);
- const featured=readFileSync(new URL('../main.js',import.meta.url),'utf8');assert.match(featured,/\['christmas-donut-box-20','assorted-circlets-20','assorted-bites-62'\]/);
+ const featured=readFileSync(new URL('../main.js',import.meta.url),'utf8');assert.match(featured,/\['christmas-gift-box-6','christmas-family-box-12','christmas-donut-box-20','assorted-circlets-20','assorted-bites-62'\]/);
 });
 test('production expands each accepted Christmas box into exactly 20 specified pieces',()=>{
  const date='2026-12-20',base={ok:true,date,orders:[{id:'x',status:'accepted',scheduled_at:'2026-12-20T09:00:00+08:00'}]};
