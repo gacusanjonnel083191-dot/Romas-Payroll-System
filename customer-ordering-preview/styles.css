@@ -265,6 +265,18 @@ html:has(.shop-dialog[open]) {overflow:hidden}
 .mascot-welcome-art {min-width:0;align-self:stretch;position:relative;display:grid;place-items:center}
 .mascot-welcome-art img {position:relative;display:block;width:auto;max-width:100%;height:clamp(179px,54vw,263px);object-fit:contain;
   filter:drop-shadow(0 9px 6px #40111980)}
+/* Use the approved illustration as-is; keep motion short and optional. */
+@media (prefers-reduced-motion: no-preference) {
+  .mascot-welcome-art .mascot-greeting {
+    transform-origin: 50% 91%;
+    animation: mascot-greeting 1.5s ease-in-out .18s both;
+  }
+}
+@keyframes mascot-greeting {
+  0%, 100% {transform: none}
+  33% {transform: translateY(-4px) rotate(-3deg)}
+  64% {transform: translateY(-1px) rotate(2deg)}
+}
 .mascot-holiday-scene {position:absolute;inset:-11px -12px;width:calc(100% + 24px);height:calc(100% + 22px)}
 @media(max-width:360px){
   [data-compact-shop][data-christmas-look] .mascot-welcome {padding:14px 11px;min-height:229px;border-radius:18px}

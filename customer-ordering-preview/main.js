@@ -146,6 +146,7 @@ function quantityDialog(){
   const remaining=999-(cart[p.id]||0);
   return `<dialog class="shop-dialog" aria-labelledby="shop-dialog-title"><section class="product-dialog"><button type="button" class="shop-dialog-close" data-close-shop aria-label="Close quantity picker" autofocus>×</button>${productArt({...p,cleanImage:shopDialog.featured&&p.id==='assorted-circlets-20'?'./assets/products/christmas-circlets-20.png':p.cleanImage},false)}<h2 id="shop-dialog-title">${esc(p.name)}</h2><p>${priceShort(p.price)} / ${esc(p.unitLabel)}</p>${p.photoDisclosure ? `<p class="hint">${esc(p.photoDisclosure)}</p>` : ''}<div class="dialog-qty-row"><label for="pick-qty">Quantity to add</label><div class="quick-qty"><button type="button" data-pick-step="-1" aria-label="Decrease quantity">−</button><input id="pick-qty" inputmode="numeric" type="number" min="1" max="${remaining}" step="1" value="1" ${remaining<1?'disabled':''}><button type="button" data-pick-step="1" aria-label="Increase quantity">+</button></div></div><button type="button" class="btn btn-primary wide" data-pick-commit ${remaining<1?'disabled':''}>Add to Cart <span data-pick-total>${priceShort(p.price)}</span></button></section></dialog>`;
 }
+let mascotGreetingFinished=false;
 function renderShop(){
   const cards=catalogCards(catalogMode,searchTerm);
   const groups=MENU_CATEGORIES.filter(g=>!menuCategory||g.label===menuCategory).map(g=>({
@@ -166,7 +167,7 @@ function renderShop(){
       </div>
       <div class="mascot-welcome-art" aria-hidden="true">
         <svg class="mascot-holiday-scene" viewBox="0 0 280 270" fill="none" preserveAspectRatio="xMidYMax meet"><path d="M236 25l-30 53h13l-28 43h20l-36 50h121l-35-50h20l-28-43h13z" fill="#ffd58a" opacity=".15"/><path d="M50 109l-19 33h9l-25 38h70l-24-38h8z" fill="#ffbe82" opacity=".14"/><path d="M37 56l3 9 9 3-9 3-3 9-3-9-9-3 9-3zM250 83l2 8 8 2-8 2-2 8-2-8-8-2 8-2zM235 215l3 9 9 3-9 3-3 9-3-9-9-3 9-3z" fill="#ffdf99"/><g fill="#ffe4b2" opacity=".65"><circle cx="103" cy="17" r="1.5"/><circle cx="225" cy="117" r="2"/><circle cx="16" cy="130" r="1.5"/><circle cx="268" cy="177" r="1.4"/><circle cx="82" cy="194" r="1.6"/><circle cx="61" cy="229" r="1.4"/><circle cx="260" cy="38" r="1.6"/></g></svg>
-        <img src="${new URL('./assets/romas-holiday-mascot.webp', import.meta.url).href}" alt="" width="336" height="720" fetchpriority="high">
+        <img${mascotGreetingFinished?'':' class="mascot-greeting"'} src="${new URL('./assets/romas-holiday-mascot.webp', import.meta.url).href}" alt="" width="336" height="720" fetchpriority="high">
       </div>
     </section>`:'<section class="compact-welcome"><div><h1>Choose your donuts</h1><p>Tap a photo to choose a quantity, or use + to add one.</p></div></section>'}
     ${featuredOffers()}
@@ -293,6 +294,7 @@ function render(){
   if(turnstileWidgetId!==null&&window.turnstile){try{window.turnstile.remove(turnstileWidgetId)}catch{/* The old widget may already have been removed. */}}
   turnstileWidgetId=null;turnstileToken='';
   app.innerHTML=renderHeader()+(page==='shop'?renderShop():page==='checkout'?renderCheckout():page==='orders'?renderOrders():page==='events'?'<main class="shell"><nav class="catalog-tabs" aria-label="Order type"><button data-nav="shop" aria-pressed="false">Donuts</button><button data-nav="events" class="active" aria-pressed="true">Event Packages</button></nav><section data-event-preorder-root></section></main>':renderStaff())+`<footer class="footer"><strong>Roma's Donuts</strong> · ${LIVE_ORDERING?'Orders are submitted for staff confirmation':'Customer ordering concept · Local interactive preview, not a live ordering service'}</footer>`;
+  app.querySelector('.mascot-greeting')?.addEventListener('animationend',()=>{mascotGreetingFinished=true;},{once:true});
   const dialog=app.querySelector('.shop-dialog');
   if(dialog){
     dialog.showModal();
