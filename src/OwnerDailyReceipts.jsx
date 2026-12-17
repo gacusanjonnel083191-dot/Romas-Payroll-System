@@ -139,9 +139,9 @@ export default function OwnerDailyReceipts({ supabase, today, adminRole, onOpenE
       <details open style={{ ...card, marginBottom:10 }}>
         <summary style={{ fontWeight:700, cursor:'pointer' }}>Payments and noncash settlements recorded on {date} ({report.receipts.length})</summary>
         <div style={{ overflowX:'auto', marginTop:10 }}>
-          <table style={{ width:'100%', borderCollapse:'collapse', minWidth:650 }}>
-            <thead style={{ background:'#1a1a2e' }}><tr>{['Source','Customer / outlet','Business date','Method','Amount','Recorded by','Entered'].map(label=><th key={label} style={label === 'Amount' ? amountTh : th}>{label}</th>)}</tr></thead>
-            <tbody>{report.receipts.map(row=><tr key={row.id}><td style={td}>{row.source}</td><td style={td}>{row.description}</td><td style={td}>{row.businessDate || '—'}</td><td style={td}>{row.method}</td><td style={amountTd}>{peso(row.amount)}</td><td style={td}>{row.recordedBy || '—'}</td><td style={td}>{timestamp(row.enteredAt)}</td></tr>)}</tbody>
+          <table style={{ width:'100%', borderCollapse:'collapse', minWidth:690 }}>
+            <thead style={{ background:'#1a1a2e' }}><tr><th scope="col" style={{ ...th, width:42, textAlign:'right' }}>No.</th>{['Source','Customer / outlet','Business date','Method','Amount','Recorded by','Entered'].map(label=><th key={label} style={label === 'Amount' ? amountTh : th}>{label}</th>)}</tr></thead>
+            <tbody>{report.receipts.map((row,index)=><tr key={row.id}><td style={{ ...amountTd, color:'#475569', fontVariantNumeric:'tabular-nums' }}>{index + 1}</td><td style={td}>{row.source}</td><td style={td}>{row.description}</td><td style={td}>{row.businessDate || '—'}</td><td style={td}>{row.method}</td><td style={amountTd}>{peso(row.amount)}</td><td style={td}>{row.recordedBy || '—'}</td><td style={td}>{timestamp(row.enteredAt)}</td></tr>)}</tbody>
           </table>
           {report.receipts.length === 0 && <p style={{ fontSize:12, color:'#777', padding:8 }}>No receipts recorded for this date.</p>}
         </div>
