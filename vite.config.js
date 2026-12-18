@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import { invoiceDeletionFullPreview } from './vite.invoice-deletion-full-preview.js'
 import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
+import { thirteenthBankReviewPanel } from './vite.thirteenth-bank-review.js'
 import react from '@vitejs/plugin-react'
 import { PRODUCTS } from './customer-ordering-preview/catalog.mjs'
 import { productionForecastPrintInvariant } from './vite.production-forecast-print-invariant.js'
@@ -54,5 +55,5 @@ export default defineConfig({
   define: {
     __APP_BUILD_ID__: JSON.stringify(buildId),
   },
-  plugins: [invoiceDeletionFullPreview(), appUpdateMetadata(), customerOrderingAssets(), payrollMealBreakExemptionInvariant(), payrollAdjustmentDedupInvariant(), employeeOTFilingInvariant(), payrollOverbreakDeductionInvariant(), noScheduleGraceInvariant(), resellerManualCopyLastOrder(), productionForecastPrintInvariant(), react()],
+  plugins: [thirteenthBankReviewPanel(), invoiceDeletionFullPreview(), appUpdateMetadata(), customerOrderingAssets(), payrollMealBreakExemptionInvariant(), payrollAdjustmentDedupInvariant(), employeeOTFilingInvariant(), payrollOverbreakDeductionInvariant(), noScheduleGraceInvariant(), resellerManualCopyLastOrder(), productionForecastPrintInvariant(), react()],
 })
