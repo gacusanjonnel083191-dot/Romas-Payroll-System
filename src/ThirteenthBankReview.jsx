@@ -1,7 +1,8 @@
+import ApprovedThirteenthDownload from './ApprovedThirteenthDownload.jsx'
 import {useEffect,useRef,useState} from 'react'
 import {readThirteenthSources} from './thirteenthBankReview.js'
 
-export default function ThirteenthBankReview({client}) {
+export default function ThirteenthBankReview({client,loadXLSX}) {
   const defaultYear=Number(new Intl.DateTimeFormat('en',{timeZone:'Asia/Manila',year:'numeric'}).format(new Date()))
   const [year,setYear]=useState(defaultYear)
   const [result,setResult]=useState(null)
@@ -39,9 +40,6 @@ export default function ThirteenthBankReview({client}) {
       {Number(year)===2026 && <p><strong>2026 split:</strong> Through May 25 is paid separately. From May 26 onward is prepared for RCBC. Reconcile prior credits against the correct portion.</p>}
 
     </div>}
-    <div style={{marginTop:12}}>
-      <button type="button" disabled aria-describedby="rcbc-download-locked" style={{minHeight:40,cursor:'not-allowed',opacity:.65}}>Download RCBC Excel</button>
-      <p id="rcbc-download-locked" style={{margin:'6px 0 0'}}>Locked until December earnings and prior 13th-month credits are reconciled and the payout batch is approved. No file is generated from an estimate.</p>
-    </div>
+    {Number(year)===2026 && <ApprovedThirteenthDownload client={client} loadXLSX={loadXLSX} />}
   </section>
 }

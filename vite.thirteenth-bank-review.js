@@ -8,7 +8,7 @@ export function thirteenthBankReviewPanel() {
       const heading=' <h2 style={h2s}> 13th Month Pay</h2>'
       if (code.split(heading).length!==2) throw new Error('Could not locate the 13th Month Pay panel.')
       return {
-        code:"import ThirteenthBankReview from './ThirteenthBankReview.jsx'\n"+code.replace(heading,heading+'\n {isOwnerRole && <ThirteenthBankReview client={supabase} />}'),
+        code:"import ThirteenthBankReview from './ThirteenthBankReview.jsx'\n"+code.replace(heading,heading+'\n {isOwnerRole && <ThirteenthBankReview client={supabase} loadXLSX={ensureXLSXLibrary} />}'),
         map:null,
       }
     },
