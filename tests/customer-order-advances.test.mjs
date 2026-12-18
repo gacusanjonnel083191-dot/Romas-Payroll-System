@@ -98,3 +98,30 @@ test('legacy full payment still works for an order with no advance activity',asy
     assert.deepEqual((await sales(db)).rows,[{amount:'156.00'}])
   } finally { await db.close() }
 })
+
+test('a second order using an already recorded GCash reference stays unpaid',async()=>{
+  const {staffPaymentFailure}=await import('../supabase/functions/public-ordering/payment-errors.mjs')
+  const db=await database()
+  const other='cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+  try {
+    await db.query("insert into public.customer_orders (id,order_code,customer_name,total,status) values ($1,'RD-TEST-SECOND','Test customer',156,'ready')",[other])
+    await db.query("insert into public.customer_order_retail_invoices values ($1,'active',156)",[other])
+    await db.exec('set role service_role')
+    await pay(db,156,0,'GCash','TEST-TRANSFER')
+    await assert.rejects(db.query('select * from public.customer_settle_order_balance($1,$2,$3,$4,$5,$6)',[other,'GCash','TEST-TRANSFER',actor,156,0]),error=>{
+      assert.equal(error.code,'23505')
+      assert.match(staffPaymentFailure(error,'RI-TEST-FIRST'),/already recorded on invoice RI-TEST-FIRST/)
+      assert.doesNotMatch(staffPaymentFailure(error),/TEST-TRANSFER|23505/)
+      return true
+    })
+    assert.deepEqual((await db.query('select payment_status from public.customer_orders where id=$1',[other])).rows,[{payment_status:'unpaid'}])
+    assert.deepEqual((await sales(db)).rows,[{amount:'156.00'}])
+  } finally { await db.close() }
+})
+
+test('only known payment errors are translated and database details stay private',async()=>{
+  const {staffPaymentFailure}=await import('../supabase/functions/public-ordering/payment-errors.mjs')
+  assert.match(staffPaymentFailure({message:'Advance reference cannot be used for the remaining payment'}),/used for the advance/)
+  assert.match(staffPaymentFailure({message:'Balance changed; refresh the order'}),/The balance changed/)
+  assert.doesNotMatch(staffPaymentFailure({code:'23505',message:'internal diagnostic details'}),/internal diagnostic/)
+})

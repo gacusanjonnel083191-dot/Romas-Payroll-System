@@ -1,3 +1,4 @@
+import {isDuplicatePaymentReference, staffPaymentFailure} from './payment-errors.mjs'
 import {isClosedFulfillmentDate, CHRISTMAS_CLOSURE_MESSAGE} from './fulfillment-closure.mjs'
 import {orderPaymentMethods} from './handoff-payments.mjs'
 import {createClient} from 'npm:@supabase/supabase-js@2.105.4'
@@ -620,9 +621,23 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       p_order_id:orderId, p_method:method, p_reference:reference || null, p_actor:staff.id,
       p_expected_amount:amount===null?null:(amount/100).toFixed(2),p_expected_advance_version:version,
     })
-    return error || !data?.[0]
-      ? reply(409, {ok:false, message:'Payment was not recorded. Refresh the order and check its status and payment details.'})
-      : reply(200, {ok:true, saleId:data[0].sale_id, reused:data[0].reused})
+    if (error || !data?.[0]) {
+      let invoiceNumber = ''
+      // Look up only after the authorized payment request hits the unique index.
+      // Never disclose the recorded reference, customer, or amount in the response.
+      if (isDuplicatePaymentReference(error) && reference) {
+        const {data:existing} = await admin.from('daily_sales_online_payments')
+          .select('customer_order_id').eq('payment_method',method).eq('reference_number',reference)
+          .or('customer_order_id.not.is.null,refund_of_payment_id.not.is.null').maybeSingle()
+        if (existing?.customer_order_id) {
+          const {data:invoice} = await admin.from('customer_order_retail_invoices')
+            .select('invoice_number').eq('order_id',existing.customer_order_id).eq('status','active').maybeSingle()
+          invoiceNumber = invoice?.invoice_number ?? ''
+        }
+      }
+      return reply(409, {ok:false, message:staffPaymentFailure(error,invoiceNumber)})
+    }
+    return reply(200, {ok:true, saleId:data[0].sale_id, reused:data[0].reused})
   }
   if (action === 'staff-refund') {
     const method = cleanText(body.refundMethod, 40)

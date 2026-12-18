@@ -186,6 +186,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   const [paymentMethod,setPaymentMethod] = useState('Cash')
   const [paymentReference,setPaymentReference] = useState('')
   const [paymentConfirmed,setPaymentConfirmed] = useState(false)
+  const [paymentError,setPaymentError] = useState('')
   const [refundMethod,setRefundMethod] = useState('Cash')
   const [refundReference,setRefundReference] = useState('')
   const [refundReason,setRefundReason] = useState('')
@@ -196,7 +197,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   useEffect(()=>{
     setEditingNote(false);setMessage('');setStatusNote('');setPhoneCallConfirmed(false)
     setDeliveryOrigin('');setDeliveryRoute(null);setRoadKm('');setRouteError('')
-    setPaymentMethod('Cash');setPaymentReference('');setPaymentConfirmed(false)
+    setPaymentMethod('Cash');setPaymentReference('');setPaymentConfirmed(false);setPaymentError('')
     setRefundMethod('Cash');setRefundReference('');setRefundReason('');setRefundConfirmed(false)
   },[selectedId])
 
@@ -517,7 +518,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   async function recordPayment(event) {
     event.preventDefault()
     if (!detail || busy || !paymentConfirmed) return
-    setBusy(true);setError('')
+    setBusy(true);setError('');setPaymentError('')
     try {
       const saved=await request('staff-pay',{
         orderId:detail.id,paymentMethod,amountCentavos:balanceCentavos(detail),expectedAdvanceVersion:detail.advance_payment_version ?? 0,
@@ -532,7 +533,10 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
       if(verified.status==='completed') showHandoffResult(verified)
       onVerifiedPayment?.(verified)
       setHandoffNotice('Payment recorded and receipt verified.')
-    } catch(failure){setError(failure.message)}
+    } catch(failure){
+      setPaymentConfirmed(false)
+      setPaymentError(failure.message || 'Payment could not be confirmed. Check the invoice before trying again.')
+    }
     finally{setBusy(false)}
   }
 
@@ -743,11 +747,12 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
           {detail.payment_status==='unpaid' && ['accepted','preparing','ready','out_for_delivery','completed'].includes(detail.status) && <form className="staff-payment" onSubmit={recordPayment} ref={paymentAnchor} tabIndex={-1}>
             <h3>{advanceCentavos(detail)>0?'Record remaining balance':'Confirm payment and record online sale'}</h3>
             <p className="staff-hint">Record this once, only after receiving and checking the {money(balanceCentavos(detail)/100)} {advanceCentavos(detail)>0?'remaining balance':'full payment'}. This automatically adds one separate online sale to Daily Sales, apart from the outlet POS.</p>
-            <label>Payment method<select value={paymentMethod} onChange={event=>{setPaymentMethod(event.target.value);setPaymentReference('');setPaymentConfirmed(false)}}>
+            <label>Payment method<select value={paymentMethod} onChange={event=>{setPaymentMethod(event.target.value);setPaymentReference('');setPaymentConfirmed(false);setPaymentError('')}}>
               {['Cash','GCash','Maya','Bank Transfer','QR PH'].map(method=><option key={method}>{method}</option>)}
             </select></label>
-            {paymentMethod!=='Cash' && <label>Payment reference<input value={paymentReference} onChange={event=>setPaymentReference(event.target.value)} maxLength={120} required /></label>}
+            {paymentMethod!=='Cash' && <label>Payment reference<input value={paymentReference} onChange={event=>{setPaymentReference(event.target.value);setPaymentConfirmed(false);setPaymentError('')}} maxLength={120} required /></label>}
             <label className="staff-payment-confirm"><input type="checkbox" checked={paymentConfirmed} onChange={event=>setPaymentConfirmed(event.target.checked)} /> I verified this payment was received.</label>
+            {paymentError && <div role="alert" className="staff-error"><strong>Check payment details</strong><div>{paymentError}</div></div>}
             <button disabled={busy||!paymentConfirmed||paymentMethod!=='Cash'&&!paymentReference.trim()}>{busy?'Recording…':'Record paid online sale'}</button>
           </form>}
           {detail.payment_status==='paid' && ['accepted','preparing','ready','out_for_delivery','completed'].includes(detail.status) && <form className="staff-payment" onSubmit={recordRefund}>
