@@ -4,9 +4,9 @@ import {loadEmployeeThirteenthStatement,statementCents} from './employeeThirteen
 const number=new Intl.NumberFormat('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})
 const money=n=>number.format(n/100)
 const monthName=s=>new Intl.DateTimeFormat('en-PH',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(s+'-01T00:00:00Z'))
-const monthCounts=m=>m.attendanceNeedsReview?['Needs review','Needs review']:!m.hasPayroll?['Not covered','Not covered']:[m.present,m.absent]
+const completedDays=m=>m.hasPayroll?m.completedDays:'Not covered'
 const basisNotice='Based on saved basic pay from released cutoffs only. Unreleased or out-of-period earnings are not included.'
-const countNotice='Absent means recorded absent, not every day without a time log. Off days and leave are not automatically absences.'
+const countNotice='Each date counts once when a time-in and time-out are recorded for a worked shift. Counts are for the released payroll dates shown.'
 function downloadStatement(r,paid){
   const pdf=new jsPDF({format:'a4'})
   let y=18
@@ -25,11 +25,8 @@ function downloadStatement(r,paid){
   line('Requested period: '+r.from+' to '+r.to)
   line('Released payroll included: '+r.first+' to '+r.last+' ('+r.basis.length+' cutoffs)')
   line(basisNotice);y+=4
-  line('Monthly attendance',{size:14,bold:true})
-  for(const m of r.monthly){
-    const [p,a]=monthCounts(m)
-    line(monthName(m.month)+'   |   Present: '+p+'   |   Absent: '+a)
-  }
+  line('Monthly completed workdays',{size:14,bold:true})
+  for(const m of r.monthly) line(monthName(m.month)+'   |   Completed workdays: '+completedDays(m))
   line(countNotice);y+=4
   line('Calculation for the covered payroll',{size:14,bold:true})
   line('Total basic pay included: PHP '+money(r.total))
@@ -37,7 +34,7 @@ function downloadStatement(r,paid){
   line('Less payments confirmed by owner for this coverage: PHP '+money(paid))
   line('Amount still to receive for this coverage: PHP '+money(r.computed-paid),{size:13,bold:true,color:[155,26,34]})
   line('This statement does not certify a bank transfer or cover missing or later earnings.')
-  if(r.gaps||r.open) line('Some cutoffs are missing or unreleased. Only the cutoffs below were included.')
+  if(r.gaps||r.open||r.first>r.from||r.last<r.to) line('Partial coverage: only the released cutoffs listed below were included.',{bold:true})
   y+=4
   line('Released cutoff details (basic pay)',{size:14,bold:true})
   for(const b of r.basis) line(b.start+' to '+b.end+'   |   PHP '+money(b.cents))
@@ -70,7 +67,6 @@ export default function EmployeeThirteenthStatement({client,from,to}){
   },[client])
   const paid=statementCents(paidText)
   const ready=report?.from===from&&report?.to===to&&report.employeeId===selected
-  const attendanceVerified=ready&&!report.monthly.some(m=>m.attendanceNeedsReview)
   const paymentValid=ready&&paid!==null&&paid<=report.computed
   async function view(){
     const seq=++generation.current
@@ -95,19 +91,18 @@ export default function EmployeeThirteenthStatement({client,from,to}){
     {ready&&<div>
       <h4>{report.employeeName} · {report.employeeCode}</h4>
       <p>Requested: {report.from} to {report.to}. Released payroll included: {report.first} to {report.last}.</p>
-      <div style={{overflowX:'auto'}}><table><caption>Monthly attendance</caption><thead><tr><th scope="col">Month</th><th scope="col">Present</th><th scope="col">Absent</th></tr></thead><tbody>
-        {report.monthly.map(m=>{const [p,a]=monthCounts(m);return <tr key={m.month}><th scope="row">{monthName(m.month)}</th><td>{p}</td><td>{a}</td></tr>})}
+      <div style={{overflowX:'auto'}}><table><caption>Monthly completed workdays</caption><thead><tr><th scope="col">Month</th><th scope="col">Completed workdays</th></tr></thead><tbody>
+        {report.monthly.map(m=><tr key={m.month}><th scope="row">{monthName(m.month)}</th><td>{completedDays(m)}</td></tr>)}
       </tbody></table></div>
       <p>{countNotice}</p>
-      {!attendanceVerified&&<p role="alert">One or more months could not be matched to released payroll attendance. Resolve the source records before downloading.</p>}
       <p>{basisNotice}</p>
-      {(report.gaps||report.open>0)&&<p role="status">Some cutoffs are missing or unreleased. This is not a full-period settlement.</p>}
+      {(report.gaps||report.open>0||report.first>report.from||report.last<report.to)&&<p role="status"><strong>Partial coverage:</strong> only the released payroll dates shown are included.</p>}
       <p><strong>₱{money(report.total)} ÷ 12 = ₱{money(report.computed)}</strong> for the included payroll.</p>
       <label>Already paid for this same coverage (₱) <input inputMode="decimal" value={paidText} placeholder="Enter 0 if none" onChange={e=>{setPaidText(e.target.value);setConfirmed(false)}} /></label>
       {paidText&&!paymentValid&&<p role="alert">Enter a valid amount up to the computed pay. Check payment records before continuing.</p>}
       {paymentValid&&<p><strong>Still to receive for this coverage: ₱{money(report.computed-paid)}</strong></p>}
-      <p><label><input type="checkbox" disabled={!attendanceVerified||!paymentValid} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} /> I reviewed this employee, the dates and prior payments.</label></p>
-      <button type="button" disabled={!attendanceVerified||!paymentValid||!confirmed} onClick={()=>downloadStatement(report,paid)}>Download private PDF</button>
+      <p><label><input type="checkbox" disabled={!paymentValid} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} /> I reviewed this employee, the dates and prior payments.</label></p>
+      <button type="button" disabled={!paymentValid||!confirmed} onClick={()=>downloadStatement(report,paid)}>Download private PDF</button>
     </div>}
   </section>
 }

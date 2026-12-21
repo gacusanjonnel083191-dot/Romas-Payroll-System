@@ -9,7 +9,6 @@ export function statementCents(v) {
   const cents = Number(match[1])*100 + Number((match[2]||'').padEnd(2,'0'))
   return Number.isSafeInteger(cents) ? cents : null
 }
-const count = v => v != null && v !== '' && Number.isSafeInteger(Number(v)) && Number(v) >= 0 ? Number(v) : null
 
 export function makeEmployeeThirteenthStatement({from,to,employee,records,attendance}) {
   if (!validStatementPeriod(from,to) || !employee?.id) throw Error('Choose one employee and a valid date range within one calendar year.')
@@ -19,7 +18,7 @@ export function makeEmployeeThirteenthStatement({from,to,employee,records,attend
   const open=selected.filter(r=>!released.includes(r)).length
   const monthly=new Map()
   for(let cursor=from.slice(0,7);cursor<=to.slice(0,7);){
-    monthly.set(cursor,{month:cursor,present:0,absent:0,hasPayroll:false,attendanceNeedsReview:false})
+    monthly.set(cursor,{month:cursor,completedDays:0,hasPayroll:false})
     const d=new Date(cursor+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+1);cursor=d.toISOString().slice(0,7)
   }
   const logs=attendance.filter(a=>a.employee_id===employee.id && day(a.attendance_date))
@@ -37,22 +36,12 @@ export function makeEmployeeThirteenthStatement({from,to,employee,records,attend
     basis.push({start,end,cents})
     const months=[...monthly.values()].filter(m=>m.month>=start.slice(0,7)&&m.month<=end.slice(0,7))
     months.forEach(m=>{m.hasPayroll=true})
-    const present=new Set(), absent=new Set()
-    for(const a of logs){
-      const d=a.attendance_date
-      if(d<start || d>end) continue
-      if(a.status==='Absent') absent.add(d)
-      if(a.time_in && a.time_out && String(a.status||'').trim().toLowerCase()!=='absent') present.add(d)
+    const completed=new Set()
+    for(const log of logs){
+      const d=log.attendance_date
+      if(d>=start && d<=end && log.time_in && log.time_out && String(log.status||'').trim().toLowerCase()!=='absent') completed.add(d)
     }
-    const p=count(row.worked_days), a=count(row.absent_days)
-    if (months.length===1 && p!==null && a!==null) {
-      months[0].present+=p; months[0].absent+=a
-    } else if (p===present.size && a===absent.size && ![...present].some(d=>absent.has(d))) {
-      for (const d of present) monthly.get(d.slice(0,7)).present++
-      for (const d of absent) monthly.get(d.slice(0,7)).absent++
-    } else {
-      months.forEach(m=>{m.attendanceNeedsReview=true})
-    }
+    for(const d of completed) monthly.get(d.slice(0,7)).completedDays++
   }
   if (!Number.isSafeInteger(total)) throw Error('Basic pay total requires review.')
   return {employeeName:employee.full_name,employeeCode:employee.employee_code,from,to,basis,monthly:[...monthly.values()],total,
@@ -73,7 +62,7 @@ export async function loadEmployeeThirteenthStatement(client,employeeId,from,to)
   }
   const [employeeResult,records,attendance]=await Promise.all([
     client.from('employee_access').select('id,full_name,employee_code').eq('id',employeeId).single(),
-    all(client.from('payroll_records').select('id,employee_id,payroll_start,payroll_end,basic_pay,worked_days,absent_days,payroll_released,payroll_status').eq('employee_id',employeeId).lte('payroll_start',to).gte('payroll_end',from)),
+    all(client.from('payroll_records').select('id,employee_id,payroll_start,payroll_end,basic_pay,payroll_released,payroll_status').eq('employee_id',employeeId).lte('payroll_start',to).gte('payroll_end',from)),
     all(client.from('attendance_logs').select('id,employee_id,attendance_date,status,time_in,time_out').eq('employee_id',employeeId).gte('attendance_date',from).lte('attendance_date',to))
   ])
   if(employeeResult.error||employeeResult.data?.id!==employeeId) throw Error('Could not verify the selected employee.')

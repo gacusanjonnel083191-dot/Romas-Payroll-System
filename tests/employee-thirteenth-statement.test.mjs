@@ -8,14 +8,15 @@ const a=row('2026-11-11','2026-11-25','1500.01',4,1)
 const b=row('2026-11-26','2026-12-10','500.05',2,1)
 const attendance=[log('2026-11-28'),log('2026-11-28'),log('2026-12-01',{status:'Absent',time_in:null,time_out:null}),log('2026-12-02'),log('2026-12-03',{time_out:null}),log('2026-12-05',{employee_id:'b'})]
 const common={employee,from:'2026-11-11',to:'2026-12-31'}
-test('Unique verified work dates split between months, and only released basic pay contributes',()=>{
+test('Completed time-in and time-out dates split by calendar month; money only uses released basic pay',()=>{
  const r=make({...common,attendance,records:[a,b,row('2026-12-11','2026-12-25','9999.00',9,9,{payroll_status:'draft'}),row('2026-12-11','2026-12-25','9999.00',9,9,{employee_id:'b'})]})
- assert.deepEqual(r.monthly.map(m=>[m.month,m.present,m.absent,m.attendanceNeedsReview]),[['2026-11',5,1,false],['2026-12',1,1,false]])
+ assert.deepEqual(r.monthly.map(m=>[m.month,m.completedDays]),[['2026-11',1],['2026-12',1]])
  assert.equal(r.computed,16667);assert.equal(r.total,200006);assert.equal(r.open,1)
 })
-test('No guessed monthly counts if cross-month logs fail to reconcile',()=>{
- const r=make({...common,attendance:[],records:[a,b]})
- assert(r.monthly.every(m=>m.attendanceNeedsReview))
+test('Absence discrepancies do not block; only complete date-stamped shifts count, even for one-month cutoffs',()=>{
+ const r=make({...common,attendance:[log('2026-11-12'),log('2026-11-13',{status:'Absent'}),log('2026-11-14',{time_in:null}),log('2026-12-12')],records:[a,b]})
+ assert.deepEqual(r.monthly.map(m=>m.completedDays),[1,0])
+ assert.equal(r.total,200006)
 })
 test('Reject cutoff overlaps and boundary truncation',()=>{
  assert.throws(()=>make({...common,attendance,records:[a,a]}),/overlap/)
