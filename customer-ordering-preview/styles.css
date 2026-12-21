@@ -353,3 +353,5 @@ html:has(.shop-dialog[open]) {overflow:hidden}
 .order-app-download p{margin:5px 0 0;font-size:13px;line-height:1.45;color:#553f34}
 .order-app-download .btn{min-height:44px;max-width:100%;display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
 @media(max-width:520px){.order-app-download .btn{width:100%}}
+
+.order-app-download-bottom{justify-content:flex-end;margin:16px 0 0}
