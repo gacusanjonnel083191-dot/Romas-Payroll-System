@@ -7,8 +7,10 @@ export function thirteenthBankReviewPanel() {
       if (!id.split('?')[0].endsWith('/src/App.jsx')) return null
       const heading=' <h2 style={h2s}> 13th Month Pay</h2>'
       if (code.split(heading).length!==2) throw new Error('Could not locate the 13th Month Pay panel.')
+      const compute=' }}> COMPUTE 13TH MONTH</button>'
+      if (code.split(compute).length!==2) throw new Error('Could not locate the 13th Month Compute button.')
       return {
-        code:"import ThirteenthBankReview from './ThirteenthBankReview.jsx'\n"+code.replace(heading,heading+'\n {isOwnerRole && <ThirteenthBankReview client={supabase} loadXLSX={ensureXLSXLibrary} />}'),
+        code:"import ThirteenthBankReview from './ThirteenthBankReview.jsx'\nimport EmployeeThirteenthStatement from './EmployeeThirteenthStatement.jsx'\n"+code.replace(heading,heading+'\n {isOwnerRole && <ThirteenthBankReview client={supabase} loadXLSX={ensureXLSXLibrary} />}').replace(compute,compute+'\n {isOwnerRole && <EmployeeThirteenthStatement client={supabase} from={payrollStart} to={payrollEnd} />}'),
         map:null,
       }
     },
