@@ -29,3 +29,11 @@
 .completed-payment-filters [role="group"] { display:flex; gap:6px; flex-wrap:wrap; }
 .completed-payment-filters button { min-height:40px; padding:5px 12px; border:1px solid #d7bdac; border-radius:8px; background:#fff9f2; color:#461414; font-weight:700; }
 .completed-payment-filters button[aria-pressed="true"] { background:#8d171d; border-color:#8d171d; color:white; }
+.staff-app .staff-delivery-navigation {
+  display: inline-block;
+  padding: 10px 14px;
+  border: 1px solid #8d171d;
+  border-radius: 8px;
+  color: #8d171d;
+  font-weight: 700;
+}

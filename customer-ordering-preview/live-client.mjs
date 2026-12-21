@@ -12,7 +12,11 @@ export async function liveCall(action, payload = {}) {
     body:JSON.stringify({action,...payload}),
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok || !result.ok) throw new Error(result.message || 'Ordering is temporarily unavailable.');
+  if (!response.ok || !result.ok) {
+    const failure = new Error(result.message || 'Ordering is temporarily unavailable.');
+    failure.code = result.code;
+    throw failure;
+  }
   return result;
 }
 

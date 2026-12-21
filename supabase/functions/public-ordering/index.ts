@@ -19,6 +19,8 @@ import {
 
 const SUBMISSIONS_ALLOWED_BY_SERVER = Deno.env.get('PUBLIC_ORDERING_SUBMISSIONS_ENABLED') === 'true'
 const DELIVERY_ALLOWED_BY_SERVER = Deno.env.get('PUBLIC_ORDERING_DELIVERY_ENABLED') === 'true'
+const ONLINE_DELIVERY_ORIGIN = 'Dagupan City - Malued (Centrum Gas)'
+const ROUTE_API_KEY = Deno.env.get('OPENROUTESERVICE_API_KEY') || ''
 const ORDER_FIELDS = 'id,event_preorder_id,order_code,customer_name,customer_phone,phone_verified_at,phone_verified_by,phone_verification_method,fulfillment_type,pickup_location,pickup_address_snapshot,delivery_municipality,delivery_address,delivery_landmark,delivery_latitude,delivery_longitude,delivery_origin_location,delivery_quoted_at,scheduled_at,packaging,notes,status,payment_status,advance_payment_amount,advance_payment_version,paid_at,refunded_at,subtotal,delivery_fee,total,quote_basis,distance_km,created_at,updated_at'
 const MAX_BODY_BYTES = 32_000
 const TURNSTILE_SITE_KEY = Deno.env.get('PUBLIC_ORDERING_TURNSTILE_SITE_KEY') || ''
@@ -140,6 +142,13 @@ async function customerOrder(admin: Client, body: Body) {
   return order
 }
 
+async function onlineDeliveryRoute(admin: Client, latitude: number, longitude: number) {
+  const {data, error} = await admin.from('customer_pickup_locations')
+    .select('latitude,longitude').eq('name', ONLINE_DELIVERY_ORIGIN).eq('is_active', true).maybeSingle()
+  if (error || !data) throw new Error('Dispatch point unavailable')
+  return roadRoute(data,{latitude,longitude},ROUTE_API_KEY)
+}
+
 async function handle(admin: Client, request: Request, body: Body, rateSecret: string) {
   const origin = request.headers.get('origin')
   const reply = (status: number, payload: Body) => response(origin, status, payload)
@@ -161,12 +170,13 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       orderingControl(admin),
     ])
     if (error || !control) return reply(503, {ok:false, message:'Ordering configuration is unavailable.'})
-    const hasDispatch = (data || []).some(location => location.is_active && Object.hasOwn(PICKUP_HOURS, location.name))
+    const hasDispatch = (data || []).some(location => location.is_active && location.name === ONLINE_DELIVERY_ORIGIN)
     const pickupLocations = (data || []).map(({name,address}) => ({name,address,
       hours:Object.hasOwn(PICKUP_HOURS, name) ? PICKUP_HOURS[name] : null}))
       .filter(location => location.hours)
     return reply(200, {ok:true, pickupLocations,
-      deliveryAvailable:SUBMISSIONS_ALLOWED_BY_SERVER && DELIVERY_ALLOWED_BY_SERVER && hasDispatch,
+      deliveryAvailable:SUBMISSIONS_ALLOWED_BY_SERVER && DELIVERY_ALLOWED_BY_SERVER && hasDispatch && Boolean(ROUTE_API_KEY),
+      deliveryFeeAtCheckout:hasDispatch && Boolean(ROUTE_API_KEY),
       addressSearchAvailable:Boolean(Deno.env.get('OPENROUTESERVICE_API_KEY')),
       deliveryCoverage:DELIVERY_COVERAGE,
       orderingEnabled:control.enabled, phoneVerificationMethod:'staff_call',
@@ -202,6 +212,26 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     } catch { return reply(503,{ok:false,message:'Address lookup is temporarily unavailable. Confirm the map pin and enter your address.'}) }
   }
 
+  if (action === 'delivery-quote') {
+    if (!DELIVERY_ALLOWED_BY_SERVER || !ROUTE_API_KEY || !(await orderingControl(admin))?.enabled)
+      return reply(503,{ok:false,message:'Delivery quotes are temporarily unavailable.'})
+    const latitude = Number(body.latitude), longitude = Number(body.longitude)
+    if (!DELIVERY_COVERAGE.includes(cleanText(body.municipality, 80)) || !validDeliveryPoint(latitude,longitude))
+      return reply(422,{ok:false,message:'Choose a covered municipality and place the delivery pin.'})
+    const rawIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || request.headers.get('cf-connecting-ip') || 'unknown'
+    const individual = await consumeRateLimit(admin,rateSecret,'guest-delivery-quote-ip',rawIp,30,3600)
+    const global = individual === 'allowed'
+      ? await consumeRateLimit(admin,rateSecret,'guest-delivery-quote-global','all',100,3600) : individual
+    if (global === 'limited') return reply(429,{ok:false,message:'Too many delivery fee checks. Please try again later.'})
+    if (global !== 'allowed') return reply(503,{ok:false,message:'Delivery quotes are temporarily unavailable.'})
+    try {
+      const route = await onlineDeliveryRoute(admin,latitude,longitude)
+      return reply(200,{ok:true,roadKm:route.km,deliveryFee:route.fee})
+    } catch {
+      return reply(503,{ok:false,message:'We couldn’t calculate a driving route. Check the pin or try again.'})
+    }
+  }
+
   if (action === 'submit') {
     const control = await orderingControl(admin)
     if (!control?.enabled) return reply(503, {ok:false, message:'Customer ordering is not open yet.'})
@@ -234,6 +264,21 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       return reply(503, {ok:false, message:'Ordering is temporarily unavailable.'})
     if (ipLimit === 'limited')
       return reply(429, {ok:false, message:'Too many order requests. Please call Roma’s Donuts if you need help.'})
+    const accessHash = await sha256(accessToken as string)
+    // A retry of an already-saved request must not reroute or replace its original quote.
+    if (fulfillmentType === 'delivery') {
+      const {data:existing,error:existingError} = await admin.from('customer_orders')
+        .select('access_token_hash,order_code,fulfillment_type,subtotal,total,delivery_quoted_at')
+        .eq('request_id',requestId).maybeSingle()
+      if (existingError) return reply(503,{ok:false,message:'Ordering is temporarily unavailable.'})
+      if (existing) {
+        if (existing.access_token_hash !== accessHash || existing.fulfillment_type !== 'delivery')
+          return reply(409,{ok:false,message:'The order could not be saved. Please retry with the same request.'})
+        return reply(200,{ok:true,orderCode:existing.order_code,subtotal:existing.subtotal,
+          total:existing.delivery_quoted_at ? existing.total : null,
+          deliveryFeePending:!existing.delivery_quoted_at,reused:true})
+      }
+    }
     if (TURNSTILE_SECRET_KEY) {
       const hostname = (() => {try {return new URL(origin || '').hostname} catch {return ''}})()
       if (!await verifyTurnstileToken(body.turnstileToken, TURNSTILE_SECRET_KEY, hostname))
@@ -269,14 +314,23 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       }
       scheduledAt = validateSchedule(body.date, body.time)
       if (!scheduledAt) return reply(422, {ok:false, message:'Choose a delivery request date and time at least one day ahead, between 8:00 AM and 8:00 PM.'})
+      const expectedFee = body.expectedDeliveryFee
+      if (typeof expectedFee !== 'number' || !Number.isSafeInteger(expectedFee) || expectedFee < 80)
+        return reply(422,{ok:false,code:'delivery_quote_required',message:'Check the delivery fee before sending your request.'})
+      let route
+      try { route = await onlineDeliveryRoute(admin,latitude,longitude) }
+      catch { return reply(503,{ok:false,message:'The delivery fee couldn’t be verified. Please try again.'}) }
+      if (route.fee !== expectedFee)
+        return reply(409,{ok:false,code:'delivery_quote_changed',message:'The delivery fee changed. Check the new fee before sending.'})
       details = {p_municipality:municipality, p_address:address, p_landmark:landmark,
-        p_latitude:latitude, p_longitude:longitude}
+        p_latitude:latitude, p_longitude:longitude,
+        p_origin_location:ONLINE_DELIVERY_ORIGIN, p_road_km:route.km, p_expected_fee:route.fee}
     }
     const dateYear = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Manila', year:'numeric'}).format(new Date())
     const code = `RD-${dateYear}-${crypto.randomUUID().replaceAll('-', '').slice(0,12).toUpperCase()}`
     const {data, error} = await admin.rpc(
-      fulfillmentType === 'pickup' ? 'customer_submit_pickup_order' : 'customer_submit_delivery_order', {
-      p_request_id:requestId, p_access_token_hash:await sha256(accessToken as string),
+      fulfillmentType === 'pickup' ? 'customer_submit_pickup_order' : 'customer_submit_quoted_delivery_order', {
+      p_request_id:requestId, p_access_token_hash:accessHash,
       p_order_code:code, p_customer_name:name, p_customer_phone:phone,
       p_scheduled_at:scheduledAt, p_packaging:packaging, p_notes:notes,
       p_subtotal:priced.subtotal, p_items:priced.lines, ...details,

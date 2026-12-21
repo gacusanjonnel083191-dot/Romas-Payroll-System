@@ -3,6 +3,7 @@ import CompletedPaymentFilters from './CompletedPaymentFilters.mjs'
 import {confirmOrderHandoff} from './handoff.mjs'
 import {latestTeamNote,printedTeamNote} from './teamNote.mjs'
 import {chatText} from './chatAlerts.mjs'
+import {deliveryNavigationUrl} from './deliveryNavigation.mjs'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {createClient} from '@supabase/supabase-js'
 import {callStaffOrdering} from './staffApi.mjs'
@@ -228,6 +229,8 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
   },[selectedDetail?.id,chatFocus,focusOrderId])
   const routeOrderId = selectedDetail?.id
   const routeEligible = selectedDetail?.fulfillment_type==='delivery' && selectedDetail?.status==='pending_confirmation' && !selectedDetail?.event_preorder_id
+  const navigationUrl = selectedDetail?.fulfillment_type==='delivery' && !selectedDetail?.event_preorder_id
+    ? deliveryNavigationUrl(selectedDetail.delivery_latitude, selectedDetail.delivery_longitude) : null
   const voidEvent = finalStatusEvent(selectedDetail)
 
   useEffect(()=>{
@@ -669,7 +672,10 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
           {detail.fulfillment_type==='delivery' && <>
             <p><strong>Delivery destination:</strong> {detail.delivery_address}, {detail.delivery_municipality}</p>
             <p><strong>Landmark:</strong> {detail.delivery_landmark}</p>
-            {detail.delivery_latitude!=null&&detail.delivery_longitude!=null?<p><a href={`https://www.openstreetmap.org/?mlat=${Number(detail.delivery_latitude)}&mlon=${Number(detail.delivery_longitude)}#map=16/${Number(detail.delivery_latitude)}/${Number(detail.delivery_longitude)}`} target="_blank" rel="noreferrer">View customer map pin ↗</a></p>:<p>Verified delivery address · no map pin</p>}
+            {navigationUrl ? <p><a className="staff-delivery-navigation" href={navigationUrl} target="_blank" rel="noopener noreferrer">Navigate to delivery pin ↗</a></p>
+              : detail.event_preorder_id && detail.delivery_latitude!=null && detail.delivery_longitude!=null
+                ? <p><a href={`https://www.openstreetmap.org/?mlat=${Number(detail.delivery_latitude)}&mlon=${Number(detail.delivery_longitude)}#map=16/${Number(detail.delivery_latitude)}/${Number(detail.delivery_longitude)}`} target="_blank" rel="noreferrer">View customer map pin ↗</a></p>
+                : <p>No valid delivery pin saved.</p>}
             {detail.delivery_quoted_at
               ? <p className="staff-hint" role="status">Delivery quote: {detail.distance_km} road km from {detail.delivery_origin_location}; fee {money(detail.delivery_fee)}. Confirm the full {money(detail.total)} with the customer before accepting.</p>
               : <p className="staff-hint" role="status">Road distance and delivery fee have not been confirmed. This request cannot be accepted yet.</p>}
