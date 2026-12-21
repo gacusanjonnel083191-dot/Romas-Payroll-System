@@ -347,3 +347,9 @@ html:has(.shop-dialog[open]) {overflow:hidden}
 .fulfillment-calendar-closed small { font-size:8px; font-weight:700; color:inherit; }
 .fulfillment-calendar summary:focus-visible,.fulfillment-calendar-panel button:focus-visible { outline:2px solid #1b513f; outline-offset:1px; }
 .fulfillment-calendar input[type="hidden"] { display:none; }
+
+.order-app-download{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0 0 16px;padding:14px 16px;border:1px solid #e7d4c1;border-radius:14px;background:#fff8ed;color:#59191a}
+.order-app-download>div{flex:1 1 310px}
+.order-app-download p{margin:5px 0 0;font-size:13px;line-height:1.45;color:#553f34}
+.order-app-download .btn{min-height:44px;max-width:100%;display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
+@media(max-width:520px){.order-app-download .btn{width:100%}}
