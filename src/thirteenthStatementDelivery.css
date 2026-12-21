@@ -1,0 +1,15 @@
+.rd13-delivery {background:#fffaf4;color:#26211e;border:1px solid #e3cdb7;border-radius:10px;padding:1rem;margin:1rem 0;text-align:left;font-size:0.9rem}
+.rd13-delivery h3 {color:#851a22;margin:0 0 .65rem}
+.rd13-delivery p {color:inherit;margin:.6rem 0}
+.rd13-delivery button {padding:.5rem .8rem;background:#8f1720;color:white;border:1px solid #8f1720;border-radius:6px;font-weight:700;cursor:pointer}
+.rd13-delivery button:disabled {background:#e1dad5;color:#524a44;border-color:#b6a99d;cursor:not-allowed}
+.rd13-delivery table {width:100%;border-collapse:collapse;background:white;color:#26211e;margin:.6rem 0}
+.rd13-delivery caption {text-align:left;font-weight:700;color:#26211e;padding:.4rem 0}
+.rd13-delivery td,.rd13-delivery th {text-align:left;padding:.5rem;border-bottom:1px solid #e3d8cf}
+.rd13-delivery thead th {background:#302629;color:#fff}
+.rd13-delivery details {margin:.35rem 0}
+.rd13-delivery summary {font-weight:700;color:#851a22;cursor:pointer}
+.rd13-delivery input {color:#26211e;background:#fff;border:1px solid #ac9890;border-radius:5px;padding:.4rem;max-width:9rem}
+.rd13-delivery-tables {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:.8rem}
+.rd13-delivery-warning,.rd13-delivery-confirm {padding:.6rem;background:#fff2cd;border:1px solid #b98e2c;color:#563900!important;border-radius:6px}
+.rd13-delivery-total {padding:.55rem;background:#f6e3de;border-radius:6px}
