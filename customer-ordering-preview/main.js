@@ -198,7 +198,7 @@ function liveDeliveryTotalLabel(){
   return checkedDeliveryFee()!=null ? money(subtotal()+checkedDeliveryFee()) : '—';
 }
 function feeCheckMarkup(){
-  return `<div class="quote-box"><strong>Delivery fee</strong><br>₱80 for the first 3 km by road, plus ₱10 per additional kilometer or fraction.<br><button type="button" class="btn btn-outline" data-check-delivery-fee ${draft.pin?'':'disabled'}>Check delivery fee</button><p class="hint" data-fee-status role="status">${draft.pin?'':'Place your delivery pin first.'}</p></div>`;
+  return `<div class="quote-box"><strong>Delivery fee</strong><br><button type="button" class="btn btn-outline" data-check-delivery-fee ${draft.pin?'':'disabled'}>Check delivery fee</button><p class="hint" data-fee-status role="status">${draft.pin?'':'Place your delivery pin first.'}</p></div>`;
 }
 function updateDeliveryFeeDisplay(message=''){
   document.querySelectorAll('[data-delivery-fee-amount]').forEach(el=>{el.textContent=liveDeliveryFeeLabel();});
