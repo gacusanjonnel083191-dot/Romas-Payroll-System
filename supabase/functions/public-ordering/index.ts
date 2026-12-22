@@ -20,6 +20,9 @@ import {
 const SUBMISSIONS_ALLOWED_BY_SERVER = Deno.env.get('PUBLIC_ORDERING_SUBMISSIONS_ENABLED') === 'true'
 const DELIVERY_ALLOWED_BY_SERVER = Deno.env.get('PUBLIC_ORDERING_DELIVERY_ENABLED') === 'true'
 const ONLINE_DELIVERY_ORIGIN = 'Dagupan City - Malued (Centrum Gas)'
+function onlinePickupTemporarilyPaused(locationName: string, now = Date.now()) {
+  return locationName === 'Dagupan City - Malued (St. Albert School)' && now < Date.parse('2027-01-04T00:00:00+08:00')
+}
 const ROUTE_API_KEY = Deno.env.get('OPENROUTESERVICE_API_KEY') || ''
 const ORDER_FIELDS = 'id,event_preorder_id,order_code,customer_name,customer_phone,phone_verified_at,phone_verified_by,phone_verification_method,fulfillment_type,pickup_location,pickup_address_snapshot,delivery_municipality,delivery_address,delivery_landmark,delivery_latitude,delivery_longitude,delivery_origin_location,delivery_quoted_at,scheduled_at,packaging,notes,status,payment_status,advance_payment_amount,advance_payment_version,paid_at,refunded_at,subtotal,delivery_fee,total,quote_basis,distance_km,created_at,updated_at'
 const MAX_BODY_BYTES = 32_000
@@ -171,7 +174,8 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     ])
     if (error || !control) return reply(503, {ok:false, message:'Ordering configuration is unavailable.'})
     const hasDispatch = (data || []).some(location => location.is_active && location.name === ONLINE_DELIVERY_ORIGIN)
-    const pickupLocations = (data || []).map(({name,address}) => ({name,address,
+    const pickupLocations = (data || [])
+      .filter(({name}) => !onlinePickupTemporarilyPaused(name)).map(({name,address}) => ({name,address,
       hours:Object.hasOwn(PICKUP_HOURS, name) ? PICKUP_HOURS[name] : null}))
       .filter(location => location.hours)
     return reply(200, {ok:true, pickupLocations,
@@ -295,6 +299,8 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     let scheduledAt: string | null = null
     let details: Record<string, unknown> = {}
     if (fulfillmentType === 'pickup') {
+      if (onlinePickupTemporarilyPaused(locationName))
+        return reply(422, {ok:false, message:'St. Albert School pickup reopens January 4. Choose another pickup location.'})
       const {data: pickup, error: pickupError} = await admin.from('customer_pickup_locations')
         .select('name,address').eq('name', locationName).or('is_active.eq.true,pickup_only_enabled.eq.true').maybeSingle()
       if (pickupError || !pickup?.address) return reply(422, {ok:false, message:'This pickup point is not available yet.'})
