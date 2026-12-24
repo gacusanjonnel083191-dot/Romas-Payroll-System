@@ -110,6 +110,13 @@ PRODUCTS.push({
   groupId:'assorted-bites', groupName:'Assorted Bites', optionLabel:'62 pcs',
 });
 PRODUCTS.push({
+  id:'new-year-donut-box-20', name:"New Year's Donuts · 20 pcs", price:270,
+  category:'Box sets', type:'box', unitLabel:'box of 20', piecesPerUnit:20,
+  groupId:'new-year-donut-box', groupName:"New Year's Donuts", optionLabel:'20 pcs',
+  cleanImage:'./assets/products/new-year-donut-box-20.webp',
+  photoDisclosure:'AI-assisted mockup, not an actual photo. Actual donuts may vary.',
+});
+PRODUCTS.push({
   id:'christmas-donut-box-20', name:'Christmas Donut Box · 20 pcs', price:270,
   category:'Box sets', type:'box', unitLabel:'box of 20', piecesPerUnit:20,
   groupId:'christmas-donut-box', groupName:'Christmas Donut Box', optionLabel:'20 pcs',

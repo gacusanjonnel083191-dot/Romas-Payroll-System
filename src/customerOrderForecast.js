@@ -1,4 +1,4 @@
-import { CHRISTMAS_20_BOX } from './seasonalBoxPolicy.js'
+import { CHRISTMAS_20_BOX, NEW_YEAR_20_BOX } from './seasonalBoxPolicy.js'
 
 // These are the new photographed gift assortments, not the legacy manual invoice boxes.
 const CHRISTMAS_MENU_BOXES = {
@@ -25,6 +25,7 @@ export function productionVariantForProduct(productId) {
   const id = String(productId || '').trim().replace(/^event-(?:extra-)?/,'')
   if (Object.hasOwn(CHRISTMAS_MENU_BOXES,id)) return CHRISTMAS_MENU_BOXES[id].variant
   if (id === CHRISTMAS_20_BOX.code) return CHRISTMAS_20_BOX.name
+  if (id === NEW_YEAR_20_BOX.code) return NEW_YEAR_20_BOX.premixVariant
   if (id === 'assorted-bites-62') return 'Assorted Bites'
   if (id === 'assorted-rings-6' || id === 'assorted-rings-12') return 'Rings'
   if (id === 'assorted-circlets-12' || id === 'assorted-circlets-20') return 'Glazed Circlets'
@@ -56,6 +57,7 @@ export function summarizeAcceptedOnlineOrders(payload, requestedDate) {
   const itemKeys = new Set()
   let totalPieces = 0
   let christmas20BoxCount = 0
+  let newYear20BoxCount = 0
   for (const item of payload.items) {
     if (!orderIds.has(item?.order_id)) throw new Error('Online forecast contains an item outside the selected orders.')
     const itemKey = `${item.order_id}:${item.product_id}`
@@ -82,6 +84,10 @@ export function summarizeAcceptedOnlineOrders(payload, requestedDate) {
     if (item.product_id === CHRISTMAS_20_BOX.code && piecesPerUnit !== CHRISTMAS_20_BOX.pieces) {
       throw new Error('Christmas Donut Box must have 20 pieces per box.')
     }
+    if (item.product_id === NEW_YEAR_20_BOX.code) {
+      if (piecesPerUnit !== NEW_YEAR_20_BOX.pieces) throw new Error('New Year box must have 20 pieces per box.')
+      newYear20BoxCount += quantity
+    }
     const menuBox = Object.hasOwn(CHRISTMAS_MENU_BOXES,item.product_id) ? CHRISTMAS_MENU_BOXES[item.product_id] : null
     if (menuBox && piecesPerUnit !== menuBox.pieces) {
       throw new Error(`Christmas box must have ${menuBox.pieces} pieces per box.`)
@@ -102,6 +108,6 @@ export function summarizeAcceptedOnlineOrders(payload, requestedDate) {
     totalPieces += pieces
   }
   if (ordersWithItems.size !== orderIds.size) throw new Error('An accepted online order has no item snapshots.')
-  return {orderCount:orderIds.size, totalPieces, christmas20BoxCount, piecesByVariant:Object.fromEntries(piecesByVariant), unallocatedPiecesByVariant:Object.fromEntries(unallocatedPiecesByVariant)}
+  return {orderCount:orderIds.size, totalPieces, christmas20BoxCount, newYear20BoxCount, piecesByVariant:Object.fromEntries(piecesByVariant), unallocatedPiecesByVariant:Object.fromEntries(unallocatedPiecesByVariant)}
 }
 

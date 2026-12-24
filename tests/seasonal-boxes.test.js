@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
-import { CHRISTMAS_20_BOX, SEASONAL_BOXES, seasonalBoxFor, assertWholeSeasonalBoxes, physicalDonutQuantity, expandSeasonalProductionItems, seasonalPackingSummary } from '../src/seasonalBoxPolicy.js'
+import { CHRISTMAS_20_BOX, NEW_YEAR_20_BOX, SEASONAL_BOXES, seasonalBoxFor, assertWholeSeasonalBoxes, physicalDonutQuantity, expandSeasonalProductionItems, seasonalPackingSummary } from '../src/seasonalBoxPolicy.js'
 import { summarizeAcceptedOnlineOrders } from '../src/customerOrderForecast.js'
 import { filterProductionForecastInvoices } from '../src/productionForecastPolicy.js'
 import { formatProductionScreens } from '../src/productionScreenBreakdown.js'
@@ -79,7 +79,7 @@ test('main forecast expands selected invoices and internal transfers; production
  const invoice={id:'sample',delivery_date:'2026-11-01',delivery_invoice_items:[...ordered,{variant_name:'Rings',variant_id:'ring-id',quantity:10}]}
  const x=source.indexOf(' const BITE_SIZE_DRY_PREMIX_GRAMS ='),y=source.indexOf(' const printForecast =',x)
  const runForecast=(onlineEnabled,onlineSummary,deliveryInvoices=[invoice])=>{
-  const ctx=vm.createContext({CHRISTMAS_20_BOX,SEASONAL_BOXES,seasonalBoxFor,expandSeasonalProductionItems,seasonalPackingSummary,filterProductionForecastInvoices,formatProductionScreens,sagsTransfersAsForecastDeliveries:()=>[],sagsTransfers:[],resellers:[],donutVariants:[...variants,...SEASONAL_BOXES.map(box=>({id:box.code,name:box.name}))],productionForecastExcludedInvoiceIds:[],deliveryInvoices,forecastDate:'2026-11-01',safeNum:(n,d=0)=>Number.isFinite(Number(n))?Number(n):d,isInvoiceExcludedFromProductionForecast:()=>false,compareDonutVariantRowsByGuide:()=>0,ONLINE_FORECAST_ENABLED:onlineEnabled,onlineForecast:{status:'ready',date:'2026-11-01',summary:onlineSummary}})
+  const ctx=vm.createContext({CHRISTMAS_20_BOX,NEW_YEAR_20_BOX,SEASONAL_BOXES,seasonalBoxFor,expandSeasonalProductionItems,seasonalPackingSummary,filterProductionForecastInvoices,formatProductionScreens,sagsTransfersAsForecastDeliveries:()=>[],sagsTransfers:[],resellers:[],donutVariants:[...variants,...SEASONAL_BOXES.map(box=>({id:box.code,name:box.name}))],productionForecastExcludedInvoiceIds:[],deliveryInvoices,forecastDate:'2026-11-01',safeNum:(n,d=0)=>Number.isFinite(Number(n))?Number(n):d,isInvoiceExcludedFromProductionForecast:()=>false,compareDonutVariantRowsByGuide:()=>0,ONLINE_FORECAST_ENABLED:onlineEnabled,onlineForecast:{status:'ready',date:'2026-11-01',summary:onlineSummary}})
   vm.runInContext(source.slice(a,b),ctx)
   vm.runInContext(source.slice(x,y)+';this.result={rows:forecastRows,totalPieces,totalDryPremixG,seasonalPacking,smallDonutPieces,onlinePieces,christmas20Packing,christmas20Premix,getDryPremixGramsPerPiece}',ctx)
   return ctx.result

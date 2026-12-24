@@ -8,7 +8,7 @@ import { buildDeterministicAdjustmentSnapshot, sumAdjustmentCents } from './payr
 import EmployeeDeliverySummary from './EmployeeDeliverySummary.jsx'
 import { formatProductionScreens } from './productionScreenBreakdown.js'
 import { canViewEmployeeDeliverySummary } from './employeeDeliverySummaryPolicy.js'
-import { CHRISTMAS_20_BOX, SEASONAL_BOXES, seasonalBoxFor, assertWholeSeasonalBoxes, physicalDonutQuantity, expandSeasonalProductionItems, seasonalPackingSummary } from './seasonalBoxPolicy.js'
+import { CHRISTMAS_20_BOX, NEW_YEAR_20_BOX, SEASONAL_BOXES, seasonalBoxFor, isNewManualInvoiceVariant, assertWholeSeasonalBoxes, physicalDonutQuantity, expandSeasonalProductionItems, seasonalPackingSummary } from './seasonalBoxPolicy.js'
 import { dailyPosClosing } from './posClosingSummary.js'
 import StaffScheduler from './StaffScheduler.jsx'
 import ResearchDevelopment from './ResearchDevelopment.jsx'
@@ -13739,7 +13739,7 @@ Cancel = create batch record only for existing stock.`)
  const { data, error } = await supabase.from('reseller_default_orders').select('*').eq('reseller_id', resellerId)
  if (!error) defaults = data || defaults
  const rows = await getAllOrderVariantRows(defaults, invoiceDiscountPct)
- setInvoiceItems(rows)
+ setInvoiceItems(rows.filter(isNewManualInvoiceVariant))
  }
 
 
@@ -13759,14 +13759,15 @@ Cancel = create batch record only for existing stock.`)
  return
  }
  const discountForRows = discountPctOverride !== null ? discountPctOverride : invoiceDiscountPct
- setInvoiceItems(variants.map(v => ({
+ const invoiceVariants = variants.filter(isNewManualInvoiceVariant)
+ setInvoiceItems(invoiceVariants.map(v => ({
  variant_id:v.id,
  variant_name:v.name,
  quantity:defaultQuantity,
  retail_price:safeNum(v.selling_price, 0),
  reseller_price:moneyRound(safeNum(v.selling_price, 0) * (1 - safeNum(discountForRows, 0) / 100))
  })))
- showToast(`${variants.length} donut varieties loaded.`)
+ showToast(`${invoiceVariants.length} donut varieties loaded.`)
  }
 
 
@@ -18475,7 +18476,7 @@ async function applyTemplateFromReseller(sourceResellerId, target = 'invoice', o
 
  const items = await getAllOrderVariantRows(data || [], target === 'invoice' ? invoiceDiscountPct : 20)
  if (target === 'portal') setResellerOrderItems(items)
- else setInvoiceItems(items)
+ else setInvoiceItems(items.filter(isNewManualInvoiceVariant))
 
  if (!options.silent) {
  const branch = resellers.find(r => String(r.id) === String(sourceResellerId)) || resellerPortalBranches.find(r => String(r.id) === String(sourceResellerId))
@@ -46420,6 +46421,9 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  const christmas20ManualBoxes = forecastInvoices.flatMap(invoice => invoice.seasonal_box_items || [])
   .reduce((total,item) => total + (seasonalBoxFor(item)?.code === CHRISTMAS_20_BOX.code ? safeNum(item.quantity,0) : 0),0)
  const christmas20Packing = christmas20ManualBoxes + safeNum(onlineSummary?.christmas20BoxCount,0)
+ const newYear20ManualBoxes = forecastInvoices.flatMap(invoice => invoice.seasonal_box_items || [])
+  .reduce((total,item) => total + (seasonalBoxFor(item)?.code === NEW_YEAR_20_BOX.code ? safeNum(item.quantity,0) : 0),0)
+ const newYear20Packing = newYear20ManualBoxes + safeNum(onlineSummary?.newYear20BoxCount,0)
  const christmas20Premix = CHRISTMAS_20_BOX.pieces * getDryPremixGramsPerPiece(CHRISTMAS_20_BOX.premixVariant)
  const christmas20Breakdown = CHRISTMAS_20_BOX.components.map(([name,n]) => `${n} ${name.replace(/^Christmas /,'')}`).join(' · ')
  const totalPieces = safeNum((forecastRows || []).reduce((s,r)=>s+getForecastRowTotal(r),0),0)
@@ -46466,6 +46470,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
    const countsMatch = freshSummary.orderCount === onlineSummary?.orderCount
     && freshSummary.totalPieces === onlineSummary?.totalPieces
     && freshSummary.christmas20BoxCount === onlineSummary?.christmas20BoxCount
+    && freshSummary.newYear20BoxCount === onlineSummary?.newYear20BoxCount
     && Object.keys(freshSummary.piecesByVariant).length === Object.keys(onlineSummary?.piecesByVariant || {}).length
     && Object.entries(freshSummary.piecesByVariant).every(([name,pieces]) => onlineSummary?.piecesByVariant?.[name] === pieces)
     && Object.keys(freshSummary.unallocatedPiecesByVariant).length === Object.keys(onlineSummary?.unallocatedPiecesByVariant || {}).length
@@ -46584,10 +46589,14 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  <p style={{ fontSize:'11px', margin:'5px 0 0', color:'#555' }}>These Christmas pieces are already included in the Shells and Rings totals below. Decorate and pack separately; do not add them again.</p>
  </div>}
  <div style={{ background:'#fff9e6', border:'1px solid #f5c518', borderRadius:'9px', padding:'12px', fontSize:'12px' }}>
+ <strong>New Year’s 20-piece boxes:</strong> {onlineForecastReady ? `${newYear20Packing.toLocaleString('en-PH')} for this date` : `${newYear20ManualBoxes.toLocaleString('en-PH')} invoiced · online count not yet verified`}.
+ <br />Each box adds 20 Circlets. {newYear20Packing > 0 && 'These pieces are already included in the Circlets total below.'}
+ </div>
+ {christmas20Packing > 0 && <div style={{ background:'#fff9e6', border:'1px solid #f5c518', borderRadius:'9px', padding:'12px', fontSize:'12px', marginTop:'8px' }}>
  <strong>Christmas 20-piece boxes:</strong> {onlineForecastReady ? `${christmas20Packing.toLocaleString('en-PH')} for this date` : `${christmas20ManualBoxes.toLocaleString('en-PH')} invoiced · online count not yet verified`}.
  <br />Per box: {christmas20Breakdown}. {christmas20Premix.toLocaleString('en-PH')} g dry premix per box.
- {christmas20Packing > 0 && ' Pieces and premix are already included in the totals.'}
- </div>
+ Pieces and premix are already included in the totals.
+ </div>}
  {sagsTransfersLoadError && <p role="alert" style={{ color:'#b91c1c', fontWeight:'bold', fontSize:'12px' }}>{sagsTransfersLoadError} <button type="button" onClick={loadSagsTransfers}>Retry</button></p>}
  {forecastInvoices.length === 0 && (!onlineSummary || onlineSummary.orderCount === 0)? (
  <div style={{ textAlign:'center', padding:'24px', color:'#aaa' }}>
@@ -47254,7 +47263,7 @@ onClick={async ()=>{
 <div style={{ display:'grid', gridTemplateColumns:'3fr .75fr 1fr 1fr auto', gap:'6px', marginBottom:'4px' }}>
 {['Variant','Qty','Retail',`${safeNum(invoiceDiscountPct,0)}% Price`,''].map((h,i)=><span key={i} style={{ fontSize:'10px', fontWeight:'bold', color:'#888', textAlign:i>0?'right':'left' }}>{h}</span>)}
 </div>
-<p style={{ fontSize:'11px', color:'#7a4d00', margin:'5px 0' }}>Christmas Donuts: enter whole BOXES. Prices are per box; production expands each box automatically.</p>
+<p style={{ fontSize:'11px', color:'#7a4d00', margin:'5px 0' }}>New Year’s Donuts: enter whole BOXES. Prices are per box; each box adds 20 Circlets to production.</p>
 {invoiceItems.map((item,i)=>{
  const variant = donutVariants.find(v=>v.id===item.variant_id)
  const retailPrice = safeNum(variant?.selling_price ?? item.retail_price, 0)
@@ -47265,7 +47274,7 @@ onClick={async ()=>{
  <option value="">Select</option>
  {donutVariants.length === 0
  ? <option disabled>No variants loaded. Go to Costing / Recipes and load variants first.</option>
- : donutVariants.map(v=><option key={v.id} value={v.id}>{v.name} {php(v.selling_price)}</option>)
+ : donutVariants.filter(v=>isNewManualInvoiceVariant(v) || v.id===item.variant_id).map(v=><option key={v.id} value={v.id}>{v.name} {php(v.selling_price)}</option>)
  }
  </select>
  <input aria-label={seasonalBoxFor(item)?'Quantity in boxes':'Quantity in pieces'} title={seasonalBoxFor(item)?'Whole boxes; price is per box':'Pieces'} step="1" type="number" value={item.quantity} onChange={e=>{ const upd=[...invoiceItems]; upd[i]={...upd[i],quantity:e.target.value}; setInvoiceItems(upd) }} style={{...inputStyle, marginBottom:0, fontSize:'11px', textAlign:'right' }} min="0" placeholder="0" />

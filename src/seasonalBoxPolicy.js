@@ -8,21 +8,33 @@ export const CHRISTMAS_20_BOX = Object.freeze({
     Object.freeze(['Christmas Gingerbread',1]), Object.freeze(['Christmas Small Shells',3]),
   ]),
 })
+export const NEW_YEAR_20_BOX = Object.freeze({
+  name:"New Year's Donuts · 20 pcs", code:'new-year-donut-box-20', printLabel:'New Year 20pc BOX',
+  aliases:[], price:270, pieces:20, premixVariant:'Glazed Circlets',
+  components:Object.freeze([Object.freeze(['Glazed Circlets',20])]),
+})
 export const SEASONAL_BOXES = Object.freeze([
   Object.freeze({ name:'Christmas Donuts - 6-piece box', code:'SPOOKY-6', printLabel:'Christmas 6pc BOX', aliases:['Spooky Donuts - 6-piece box','Spooky 6pc BOX'], price:160, pieces:6, shells:3, rings:3 }),
   Object.freeze({ name:'Christmas Donuts - 12-piece box', code:'SPOOKY-12', printLabel:'Christmas 12pc BOX', aliases:['Spooky Donuts - 12-piece box','Spooky 12pc BOX'], price:315, pieces:12, shells:5, rings:7 }),
   CHRISTMAS_20_BOX,
+  NEW_YEAR_20_BOX,
 ])
 const key = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 export function seasonalBoxFor(value) {
   const name = typeof value === 'string' ? value : value?.variant_name || value?.product_name || value?.name
   return SEASONAL_BOXES.find(box => [box.name, box.printLabel, ...box.aliases].some(label => key(label) === key(name))) || null
 }
+// Existing Christmas records still use their own identities and production recipes.
+export function isNewManualInvoiceVariant(value) {
+  const box = seasonalBoxFor(value)
+  return !box || box.code === NEW_YEAR_20_BOX.code
+}
 export function assertWholeSeasonalBoxes(items = [], quantityField = 'quantity') {
   for (const item of items) {
-    if (!seasonalBoxFor(item)) continue
+    const box = seasonalBoxFor(item)
+    if (!box) continue
     const quantity = Number(item[quantityField] ?? 0)
-    if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error('Christmas Donuts quantities must be whole boxes. Individual pieces are not sold.')
+    if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error(box.name + ' quantities must be whole boxes. Individual pieces are not sold.')
   }
 }
 export function physicalDonutQuantity(item = {}, quantityField = 'quantity') {

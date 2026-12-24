@@ -600,6 +600,14 @@
     "type": "piece"
   },
   {
+    "id": "new-year-donut-box-20",
+    "name": "New Year's Donuts \u00b7 20 pcs",
+    "price": 270,
+    "unitLabel": "box of 20",
+    "piecesPerUnit": 20,
+    "type": "box"
+  },
+  {
     "id": "christmas-donut-box-20",
     "name": "Christmas Donut Box · 20 pcs",
     "price": 270,
