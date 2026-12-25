@@ -1,7 +1,7 @@
 export const ORDERING_APP_APK = '/customer-ordering-preview/Romas-Ordering.apk';
 
 const canShowAppDownload = ({liveOrdering,hasSavedOrder}) => liveOrdering && hasSavedOrder;
-const downloadButton = () => `<a class="btn btn-primary" href="${ORDERING_APP_APK}" download="Romas-Ordering.apk">Download Roma’s Donuts App (Android)</a>`;
+const downloadButton = () => `<a class="btn btn-primary" href="${ORDERING_APP_APK}" download="Romas-Ordering.apk">For order updates, download Roma’s Donuts</a>`;
 
 export function orderAppDownloadMarkup({liveOrdering,hasSavedOrder}) {
   if (!canShowAppDownload({liveOrdering,hasSavedOrder})) return '';
