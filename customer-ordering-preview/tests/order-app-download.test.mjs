@@ -17,7 +17,7 @@ test('uses the published Android download with no order credentials and honest s
   const link=doc.querySelector('a')
   assert.equal(link.getAttribute('href'),ORDERING_APP_APK)
   assert.equal(link.getAttribute('download'),'Romas-Ordering.apk')
-  assert.match(link.textContent,/Download Roma’s Donuts App \(Android\)/)
+  assert.equal(link.textContent, "For order updates, download Roma’s Donuts")
   assert.match(doc.body.textContent,/return to the browser you used to order/)
   assert.match(doc.body.textContent,/No push alerts/)
   assert(existsSync(new URL('../../public'+ORDERING_APP_APK,import.meta.url)))
