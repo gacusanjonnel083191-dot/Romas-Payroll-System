@@ -15,6 +15,5 @@ export function orderEditEligibility(order, now = new Date()) {
   const date = phDate.format(scheduled);
   if (isClosedFulfillmentDate(date)) return 'closed';
   if (!isOrderDateAllowed(date, now)) return 'cutoff_passed';
-  if (order.payment_status !== 'unpaid' || order.advance_payment_amount == null || Number(order.advance_payment_amount) !== 0 || order.paid_at || order.refunded_at || order.status === 'accepted') return 'staff_review';
-  return 'direct';
+  return 'staff_review';
 }

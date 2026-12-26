@@ -280,22 +280,28 @@ function renderCustomerCart(order){
   if (!LIVE_ORDERING || !edit) return '';
   const mode=edit.mode;
   const editing=cartRevision?.id===order.id;
-  if (mode==='pending') return '<div class="receipt-action"><strong>Revised cart waiting for staff review</strong><p>Your original order is still confirmed as shown below.</p></div>';
+  if (mode==='pending') return '<div class="receipt-action"><strong>Revised cart waiting for staff review</strong><p>Your existing order is unchanged until staff approves the revision.</p></div>';
   const previous=edit.revision?.state==='declined' ? '<p class="hint">Your previous revised cart was not approved. Your order was not changed.</p>' : '';
   if (!['direct','staff_review'].includes(mode)) return previous + (mode==='cutoff_passed' ? '<p class="hint">The order edit cutoff has passed.</p>' : '');
-  if (!editing) return previous + `<button type="button" class="btn" data-edit-cart="${esc(order.id)}">Edit order items</button>`;
+  if (!editing) return previous + `<button type="button" class="btn" data-edit-cart="${esc(order.id)}">Edit my order</button>`;
   const products=new Map(PRODUCTS.map(p=>[p.id,p.name]));
   for (const item of order.items) products.set(item.id,item.name);
   const rows=[...products].map(([id,name])=>`<label class="cart-row"><span class="name">${esc(name)}</span><input aria-label="${esc(name)} quantity" name="qty:${esc(id)}" type="number" min="0" max="999" step="1" value="${esc(cartRevision.quantities[id] || 0)}" ${cartRevisionBusy?'disabled':''}></label>`).join('');
-  const quote=cartRevision.quote;
-  return `<form class="receipt-action" data-order-cart-revision><h3>Edit order items</h3>
+  const prices=new Map(PRODUCTS.map(p=>[p.id,christmasPartyPrice(p.id,p.regularPrice??p.price,Date.now())]));
+  for (const item of order.items) prices.set(item.id,item.unitPrice);
+  cartRevision.prices=prices;
+  const estimate=cartRevision.checkedSubtotal??cartRevisionSubtotal(cartRevision);
+  return `<form class="receipt-action" data-order-cart-revision><h3>Edit my order</h3>
   <p class="hint">Set a quantity to 0 to remove it. Your delivery date, address and fee stay the same.</p>
-  ${mode==='staff_review'?'<p>Roma’s team must approve this change. No payment is collected or refunded here.</p>':''}
+  <p>Roma’s team must approve your changes. Your current order stays the same until then.</p>
   <div style="max-height:280px;overflow:auto">${rows}</div>
   ${cartRevision.error?`<p role="alert">${esc(cartRevision.error)}</p>`:''}
-  ${quote?`<p>Subtotal: ${money(quote.subtotal)} · Delivery: ${money(quote.deliveryFee)} · <strong>New total: ${money(quote.total)}</strong></p>`:''}
-  <button type="submit" class="btn btn-primary" ${cartRevisionBusy?'disabled':''}>${cartRevisionBusy?'Please wait…':quote?(mode==='staff_review'?'Send for staff review':'Save changes'):'Review new total'}</button>
+  <p aria-live="polite">Delivery: ${money(order.deliveryFee)} · <strong data-edit-total>Proposed total: ${money(estimate+order.deliveryFee)}</strong></p>
+  <button type="submit" class="btn btn-primary" ${cartRevisionBusy?'disabled':''}>${cartRevisionBusy?'Please wait…':'Submit changes'}</button>
   <button type="button" class="btn" data-cancel-cart-revision ${cartRevisionBusy?'disabled':''}>Cancel</button></form>`;
+}
+function cartRevisionSubtotal(revision){
+  return Object.entries(revision.quantities).reduce((s,[id,q])=>s+Math.round((revision.prices.get(id)||0)*100)*(Number(q)||0),0)/100;
 }
 async function submitCustomerCartRevision(form){
   if (!cartRevision || cartRevisionBusy) return;
@@ -305,22 +311,20 @@ async function submitCustomerCartRevision(form){
   if (!order || !receipt) return;
   const items=[...new FormData(form)].filter(([key,value])=>key.startsWith('qty:')&&Number(value)>0)
     .map(([key,value])=>({id:key.slice(4),quantity:Number(value)}));
-  const inputKey=JSON.stringify(items);
-  const quote=revision.quote?.inputKey===inputKey ? revision.quote : null;
   revision.error='';
   cartRevisionBusy=true;render();
   try{
-    const payload={...receipt,version:revision.version,items};
-    if (!quote){
-      revision.quote=null;
-      revision.quote={...await liveCall('customer-cart-quote',payload),inputKey};
+    const result=await liveCall('customer-cart-save',{...receipt,version:revision.version,items,
+      expectedSubtotal:revision.checkedSubtotal??cartRevisionSubtotal(revision)});
+    if(result.state==='price_changed'){
+      revision.checkedSubtotal=result.subtotal;
+      revision.error='The price changed. Check the updated total, then submit again.';
     }else{
-      const result=await liveCall('customer-cart-save',{...payload,expectedSubtotal:quote.subtotal,expectedMode:quote.mode});
       cartRevision=null;
       await refreshLiveOrders();
-      notify(result.state==='pending'?'Revised cart sent for staff review':'Your order was updated');
+      notify('Changes submitted for staff approval');
     }
-  }catch(e){revision.error=e.message;revision.quote=null;}
+  }catch(e){revision.error=e.message;}
   finally{cartRevisionBusy=false;render();}
 }
 app.addEventListener('click',event=>{
@@ -329,7 +333,7 @@ app.addEventListener('click',event=>{
   if (button.hasAttribute('data-cancel-cart-revision')) {cartRevision=null;render();return;}
   const o=db.orders.find(x=>x.id===button.dataset.editCart);
   if (o && ['direct','staff_review'].includes(o.cartEdit?.mode)){
-    cartRevision={id:o.id,version:o.cartEdit.version,quantities:Object.fromEntries(o.items.map(i=>[i.id,i.quantity])),quote:null,error:''};
+    cartRevision={id:o.id,version:o.cartEdit.version,quantities:Object.fromEntries(o.items.map(i=>[i.id,i.quantity])),checkedSubtotal:null,error:''};
     render();
   }
 });
@@ -337,11 +341,10 @@ app.addEventListener('input',event=>{
   const input=event.target;
   if (!cartRevision || !input.name?.startsWith('qty:') || !input.closest('[data-order-cart-revision]')) return;
   cartRevision.quantities[input.name.slice(4)]=input.value;
-  if(cartRevision.quote){
-    cartRevision.quote=null;
-    const button=input.form?.querySelector('[type="submit"]');
-    if(button)button.textContent='Review new total';
-  }
+  cartRevision.checkedSubtotal=null;
+  const total=input.form?.querySelector('[data-edit-total]');
+  const order=db.orders.find(o=>o.id===cartRevision.id);
+  if(total && order)total.textContent='Proposed total: '+money(cartRevisionSubtotal(cartRevision)+order.deliveryFee);
 });
 app.addEventListener('submit',event=>{
   if(!event.target.matches('[data-order-cart-revision]'))return;

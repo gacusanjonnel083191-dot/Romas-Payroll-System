@@ -1,4 +1,7 @@
 -- Staging draft. No records are rewritten by migration.
+alter table public.customer_ordering_control
+  add column cart_edits_enabled boolean not null default false;
+
 create table public.customer_cart_revisions (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references public.customer_orders(id),
@@ -37,6 +40,8 @@ begin
   if p_operation is null or p_operation not in ('submit','approve','decline') then
     raise exception 'Invalid cart operation';
   end if;
+  perform 1 from public.customer_ordering_control where id=true and cart_edits_enabled for share;
+  if not found then raise exception 'Cart editing is not enabled'; end if;
   select * into o from public.customer_orders where id=p_order_id for update;
   if not found or o.event_preorder_id is not null then raise exception 'Order not found'; end if;
 
@@ -78,16 +83,12 @@ begin
   if count_items not between 1 and 30 or count_items<>unique_items or not coalesce(valid_items,false)
     or sum_items is null or sum_items>1000000 then raise exception 'Invalid cart'; end if;
 
-  if p_operation='submit' and p_expected_mode is distinct from
-    (case when o.status='accepted' or o.payment_status<>'unpaid' or coalesce(o.advance_payment_amount,0)<>0
-      or o.paid_at is not null or o.refunded_at is not null then 'staff_review' else 'direct' end)
-  then raise exception 'Order status changed. Refresh and review again.'; end if;
-
-  if p_operation='submit' and (o.status='accepted' or o.payment_status<>'unpaid' or coalesce(o.advance_payment_amount,0)<>0 or o.paid_at is not null or o.refunded_at is not null) then
+  if p_operation='submit' then
+    if p_expected_mode is distinct from 'staff_review' then raise exception 'Staff approval is required'; end if;
     insert into public.customer_cart_revisions(order_id,base_updated_at,items,subtotal,state)
       values(o.id,o.updated_at,p_items,sum_items,'pending') returning * into r;
     insert into public.customer_order_messages(order_id,sender,body)
-      values(o.id,'customer','A revised cart is waiting for your review. The confirmed order has not changed.');
+      values(o.id,'customer','A revised cart is waiting for your review. The current order has not changed.');
     return jsonb_build_object('state','pending','id',r.id,'total',sum_items+o.delivery_fee);
   end if;
 
@@ -114,11 +115,7 @@ begin
       from public.customer_order_items i where i.order_id=o.id
     ),subtotal=sum_items,total=sum_items+o.delivery_fee where id=inv.id;
   end if;
-  if p_operation='approve' then
-    update public.customer_cart_revisions set state='applied',reviewed_by=p_staff_id,reviewed_at=clock_timestamp(),previous_invoice=invoice_items where id=r.id;
-  else
-    insert into public.customer_cart_revisions(order_id,base_updated_at,items,subtotal,state) values(o.id,o.updated_at,p_items,sum_items,'applied');
-  end if;
+  update public.customer_cart_revisions set state='applied',reviewed_by=p_staff_id,reviewed_at=clock_timestamp(),previous_invoice=invoice_items where id=r.id;
   insert into public.customer_order_events(order_id,actor,actor_admin_user_id,old_status,new_status,note)
     values(o.id,case when p_operation='approve' then 'staff' else 'customer' end,p_staff_id,o.status,o.status,'Order cart updated');
   return jsonb_build_object('state','applied','total',sum_items+o.delivery_fee);

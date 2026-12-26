@@ -18,7 +18,6 @@ import {
   validPhone, validRequestId,
 } from './rules.mjs'
 
-const CART_EDITS_ENABLED = Deno.env.get('PUBLIC_CUSTOMER_CART_EDITS_ENABLED') === 'true'
 const SUBMISSIONS_ALLOWED_BY_SERVER = Deno.env.get('PUBLIC_ORDERING_SUBMISSIONS_ENABLED') === 'true'
 const DELIVERY_ALLOWED_BY_SERVER = Deno.env.get('PUBLIC_ORDERING_DELIVERY_ENABLED') === 'true'
 const ONLINE_DELIVERY_ORIGIN = 'Dagupan City - Malued (Centrum Gas)'
@@ -85,7 +84,12 @@ async function orderingControl(admin: Client) {
     canOpen:SUBMISSIONS_ALLOWED_BY_SERVER, changedAt:data.changed_at}
 }
 
-async function orderDetail(admin: Client, orderId: string, includeAudit = false) {
+async function cartEditsEnabled(admin: Client) {
+  const {data,error}=await admin.from('customer_ordering_control').select('cart_edits_enabled').eq('id',true).maybeSingle()
+  return !error && data?.cart_edits_enabled === true
+}
+
+async function orderDetail(admin: Client, orderId: string, includeAudit = false, includeCartEdit = false) {
   const [{data: order, error: orderError}, {data: items, error: itemError}, {data: messages, error: messageError},
     {data: invoice, error: invoiceError}] = await Promise.all([
     admin.from('customer_orders').select(ORDER_FIELDS).eq('id', orderId).single(),
@@ -116,7 +120,7 @@ async function orderDetail(admin: Client, orderId: string, includeAudit = false)
     }
   }
   let cartEdit = null
-  if (CART_EDITS_ENABLED) {
+  if (includeCartEdit) {
     const {data:revision,error:revisionError} = await admin.from('customer_cart_revisions')
       .select('id,items,subtotal,state,created_at').eq('order_id',orderId).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(1).maybeSingle()
     if (!revisionError) cartEdit = {mode:revision?.state === 'pending' ? 'pending' : orderEditEligibility(order), version:order.updated_at, revision}
@@ -363,15 +367,15 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       reused:data[0].reused})
   }
 
-  if (action === 'customer-cart-quote' || action === 'customer-cart-save') {
-    if (!CART_EDITS_ENABLED) return reply(404,{ok:false,message:'Cart editing is not available yet.'})
+  if (action === 'customer-cart-save') {
+    if (!await cartEditsEnabled(admin)) return reply(404,{ok:false,message:'Cart editing is not available yet.'})
     const owned = await customerOrder(admin,body)
     if (!owned) return reply(404,{ok:false,message:'Order not found.'})
     const limit = await consumeRateLimit(admin,rateSecret,'cart-edit-per-order',owned.id,22,600)
     if (limit !== 'allowed') return reply(limit === 'limited' ? 429 : 503,{ok:false,message:'Cart editing is temporarily unavailable. Try again shortly.'})
     const control = await orderingControl(admin)
     if (!control?.enabled) return reply(503,{ok:false,message:'Online ordering is closed. Please contact Roma’s team.'})
-    const detail = await orderDetail(admin,owned.id)
+    const detail = await orderDetail(admin,owned.id,false,true)
     if (!detail) return reply(503,{ok:false,message:'Could not load this cart. Try again.'})
     if (!detail.cartEdit || !['direct','staff_review'].includes(detail.cartEdit.mode))
       return reply(409,{ok:false,message:detail.cartEdit?.mode==='pending'?'Your revised cart is already waiting for staff review.':'The edit window has closed or this order can no longer be edited.'})
@@ -388,9 +392,8 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     if (priced.lines.length===detail.items.length && priced.lines.every(line=>prior.get(line.id)?.quantity===line.quantity))
       return reply(422,{ok:false,message:'Change a quantity or add an item first.'})
     const deliveryFee=Number(detail.delivery_fee)
-    if (action === 'customer-cart-quote') return reply(200,{ok:true,mode:detail.cartEdit.mode,subtotal:priced.subtotal,deliveryFee,total:priced.subtotal+deliveryFee})
-    if (body.expectedSubtotal !== priced.subtotal || body.expectedMode !== detail.cartEdit.mode)
-      return reply(409,{ok:false,message:'The total or order status changed. Review your cart again.'})
+    if (body.expectedSubtotal !== priced.subtotal)
+      return reply(200,{ok:true,state:'price_changed',subtotal:priced.subtotal,deliveryFee,total:priced.subtotal+deliveryFee})
     const {data,error} = await admin.rpc('customer_change_cart',{
       p_order_id:owned.id,p_operation:'submit',p_access_hash:owned.access_token_hash,p_version:detail.updated_at,
       p_items:priced.lines,p_revision_id:null,p_staff_id:null,p_expected_mode:detail.cartEdit.mode,
@@ -403,7 +406,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     const order = await customerOrder(admin, body)
     if (!order) return reply(404, {ok:false, message:'Order not found.'})
     if (action === 'customer-get') {
-      const detail = await orderDetail(admin, order.id)
+      const detail = await orderDetail(admin, order.id,false,await cartEditsEnabled(admin))
       return detail ? reply(200, {ok:true, order:detail}) : reply(503, {ok:false, message:'Order is temporarily unavailable.'})
     }
     const message = cleanText(body.message, 500)
@@ -594,11 +597,11 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
   if(orderScope.error)return reply(503,{ok:false,message:'Order access could not be checked.'})
   if(orderScope.data?.event_preorder_id&&!staff.isOwner)return reply(403,{ok:false,message:'Event order owner access is required.'})
   if (action === 'staff-get') {
-    const detail = await orderDetail(admin, orderId, true)
+    const detail = await orderDetail(admin, orderId, true,await cartEditsEnabled(admin))
     return detail ? reply(200, {ok:true, order:detail}) : reply(404, {ok:false, message:'Order not found.'})
   }
   if (action === 'staff-cart-review') {
-    if (!CART_EDITS_ENABLED) return reply(404,{ok:false,message:'Cart editing is not available yet.'})
+    if (!await cartEditsEnabled(admin)) return reply(404,{ok:false,message:'Cart editing is not available yet.'})
     if (!validRequestId(body.revisionId) || (body.decision!=='approve' && body.decision!=='decline'))
       return reply(422,{ok:false,message:'Choose a valid revision and decision.'})
     if (body.decision==='approve') {

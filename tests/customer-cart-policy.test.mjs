@@ -5,17 +5,17 @@ import {orderEditEligibility as edit} from '../supabase/functions/public-orderin
 const scheduled = '2027-01-06T10:00:00+08:00';
 const order = {status:'pending_confirmation',payment_status:'unpaid',advance_payment_amount:0,fulfillment_type:'delivery',scheduled_at:scheduled};
 const at = s => new Date(s + '+08:00');
-test('direct changes stop at exactly 5 p.m. Philippine time', () => {
-  assert.equal(edit(order,at('2027-01-05T16:59:59')), 'direct');
+test('revision submissions stop at exactly 5 p.m. Philippine time', () => {
+  assert.equal(edit(order,at('2027-01-05T16:59:59')), 'staff_review');
   assert.equal(edit(order,at('2027-01-05T17:00:00')), 'cutoff_passed');
   assert.equal(edit(order,at('2027-01-06T08:00:00')), 'cutoff_passed');
 });
 test('Sunday rule takes precedence', () => {
   const sun={...order,scheduled_at:'2027-01-10T11:00:00+08:00'};
-  assert.equal(edit(sun,at('2027-01-08T15:59:59')), 'direct');
+  assert.equal(edit(sun,at('2027-01-08T15:59:59')), 'staff_review');
   assert.equal(edit(sun,at('2027-01-08T16:00:00')), 'cutoff_passed');
 });
-test('paid and accepted orders never update directly under the review draft', () => {
+test('all editable orders require staff review', () => {
   const now = at('2027-01-05T16:00:00');
   for (const extra of [{status:'accepted'}, {payment_status:'paid'}, {advance_payment_amount:'100.00'}, {advance_payment_amount:null}, {paid_at:scheduled}]) {
     assert.equal(edit({...order,...extra},now), 'staff_review');
