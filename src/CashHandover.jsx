@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { canReconcile, cashVariances, validCashAmount } from './cashHandover.js'
 
 const peso = amount => '₱' + Number(amount).toLocaleString('en-PH', { minimumFractionDigits:2, maximumFractionDigits:2 })
@@ -8,6 +8,19 @@ const button = { minHeight:44, padding:'10px 14px', border:0, borderRadius:7, ba
 const manilaNow = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0,16)
 
 export default function CashHandover({ date, report, rows, supabase, onSaved, onReviewExpenses, disabled }) {
+  const [intakeResult, setIntake] = useState(null)
+  const [intakeRefresh, setIntakeRefresh] = useState(0)
+  const currentIntake = intakeResult?.date === date && intakeResult?.refresh === intakeRefresh ? intakeResult : null
+  const intake = currentIntake?.latest || null
+  const intakeError = Boolean(currentIntake?.error)
+  useEffect(() => {
+    let current = true
+    supabase.rpc('daily_cash_handover_intake', { p_day:date }).then(({data,error})=>{
+      if (!current) return
+      setIntake({date, refresh:intakeRefresh, latest:error ? null : data?.latest || null, error:Boolean(error)})
+    })
+    return () => { current = false }
+  }, [supabase,date,intakeRefresh,rows[0]?.id])
   const latest = rows[0] || null
   const [editing, setEditing] = useState(false)
   const [handed, setHanded] = useState('')
@@ -24,6 +37,20 @@ export default function CashHandover({ date, report, rows, supabase, onSaved, on
   const expected = recording ? report.netRecordedCash : Number(latest.system_expected_cash)
   const declaration = recording ? handed : latest.cash_handed_over
   const preview = validCashAmount(declaration) ? cashVariances(expected, declaration, validCashAmount(counted) ? counted : null) : null
+
+  const cashEvidence = canReconcile(report) && !report.pendingPosReceipts.length && report.receipts.some(row=>row.bucket==='cash')
+  const expenseEvidence = report.approvedExpenses > 0
+  const gcashEvidence = report.receipts.some(row=>row.bucket==='gcash')
+  const gcashExpenseEvidence = report.gcashExpensesPaid != null && intake?.gcash_expenses != null
+  const cents = value => Math.round(Number(value) * 100)
+  const selectedHandover = latest?.event_type === 'count' ? rows.find(row=>row.id===latest.previous_id) : latest
+  const countTally = latest?.owner_physical_count != null && selectedHandover?.notes?.includes('declaration '+intake?.id+' (') &&
+    cents(latest.owner_physical_count) === cents(intake?.cash) && cents(latest.cash_handed_over) === cents(intake?.cash)
+  const tally = intakeError ? 'Declaration unavailable' : !intake ? currentIntake ? 'Not submitted' : 'Loading declaration…' :
+    !cashEvidence || !expenseEvidence || !gcashEvidence || !gcashExpenseEvidence ? 'Incomplete records' :
+    cents(intake.cash)!==cents(report.netRecordedCash) || cents(intake.expenses)!==cents(report.approvedExpenses) ||
+    cents(intake.gcash)!==cents(report.totals.gcash) || cents(intake.gcash_expenses)!==cents(report.gcashExpensesPaid) || (latest?.owner_physical_count != null && !countTally) ? 'Needs review' :
+    countTally ? 'Matched and owner counted' : 'Matches system, owner count pending'
 
   async function save() {
     if (lock.current || disabled || !validCashAmount(declaration) || (!recording && !validCashAmount(counted)) || (counted !== '' && !validCashAmount(counted))) return
@@ -53,6 +80,19 @@ export default function CashHandover({ date, report, rows, supabase, onSaved, on
   return <section aria-label="Cash Handover & Reconciliation" style={{ background:'#fff', border:'1px solid #e7e7e7', borderRadius:12, padding:14, marginBottom:12 }}>
     <h3 style={{ margin:'0 0 8px', color:'#1a1a2e' }}>Cash Handover &amp; Reconciliation</h3>
     <p style={{ fontSize:12, color:'#555' }}>One company handover for {date}, recorded by the signed-in owner. Expected cash is this day’s net recorded cash movement; exclude opening floats and prior-day cash. Corrections add a new revision.</p>
+    <div style={{background:'#f8f9fb',padding:10}}>
+      <strong>Myra’s daily declaration</strong>{' '}
+      <button type="button" onClick={()=>setIntakeRefresh(value=>value+1)}>Refresh declaration</button>
+      <p role="status"><strong>{tally}</strong></p>
+      {intakeError ? <p role="alert">Declaration source unavailable.</p> : !intake ? <p>No declaration loaded for this date.</p> : <>
+        <p>Submitted {time(intake.submitted_at)} · Handed over {intake.handover_at ? time(intake.handover_at) : 'Time unverified'} · Revision {intake.revision}. {latest?.owner_physical_count != null ? 'An owner physical count exists for this date.' : 'Owner physical count pending.'}</p>
+        <p>Cash declared {peso(intake.cash)} · Expense total declared {peso(intake.expenses)} · GCash received declared {peso(intake.gcash)} · GCash expenses declared {intake.gcash_expenses == null ? 'Not entered' : peso(intake.gcash_expenses)}</p>
+        <p>Recorded net cash {peso(report.netRecordedCash)} · Approved expenses dated {date}, all payment methods {peso(report.approvedExpenses)} · GCash receipts recorded {peso(report.totals.gcash)} · Expenses paid via GCash on {date}: {report.gcashExpensesPaid == null ? 'Not verified' : peso(report.gcashExpensesPaid)}</p>
+        <p>Differences (declared less recorded): Cash {cashEvidence ? peso(intake.cash-report.netRecordedCash) : 'Incomplete source'} · Expense {expenseEvidence ? peso(intake.expenses-report.approvedExpenses) : 'No approved rows; zero not verified'} · GCash {gcashEvidence ? peso(intake.gcash-report.totals.gcash) : 'No recorded rows; zero not verified'} · GCash expenses {gcashExpenseEvidence ? peso(intake.gcash_expenses-report.gcashExpensesPaid) : 'No comparable payment records; zero not verified'}</p>
+        {intake.notes && <p>Declaration note: {intake.notes}</p>}
+        {recording && !disabled && intake.handover_at && <button type="button" style={button} onClick={()=>{setHanded(String(intake.cash));setBy('Myra');setAt(new Date(new Date(intake.handover_at).getTime()+8*3600000).toISOString().slice(0,16).replace(/^\\d{4}-\\d{2}-\\d{2}/,date));setNotes('Review of Myra declaration '+intake.id+' (revision '+intake.revision+')')}}>Use declared cash for owner verification</button>}
+      </>}
+    </div>
     <p style={{ fontSize:13 }}>System Expected Cash: <strong>{peso(expected)}</strong>{latest && !recording && ' (saved at handover)'}</p>
     {latest && Number(latest.system_expected_cash) !== report.netRecordedCash && <p role="status" style={{ color:'#9a5b00', fontSize:12 }}>Recorded activity has changed since handover. Current expected cash is {peso(report.netRecordedCash)}. The saved reconciliation keeps its original expected amount; review the activity before recording a correction.</p>}
     {latest && <div style={{ background:'#f8f9fb', padding:10, borderRadius:7, fontSize:12 }}>

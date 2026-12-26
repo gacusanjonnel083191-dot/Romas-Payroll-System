@@ -154,6 +154,9 @@ export function buildOwnerDailyReceipts(data = {}, date, cashExpenseRows = []) {
   const expenses = (data.expenses || []).filter(row => row.expense_date === date && row.status === 'approved')
   const confirmedCashExpenses = cashExpenseRows.filter(row =>
     row.payment_method === 'cash' && row.paid_date === date)
+  const gcashExpensePayments = cashExpenseRows.filter(row =>
+    row.payment_method === 'gcash' && row.paid_date === date && row.classified_amount != null)
+  const gcashExpensesPaid = gcashExpensePayments.length ? money(sum(gcashExpensePayments,'classified_amount')) : null
   const expensesNeedingReview = cashExpenseRows.filter(row => row.status === 'approved' &&
     row.expense_date === date && !row.payment_method)
   const cashExpensesPaid = confirmedCashExpenses.reduce((total, row) =>
@@ -181,7 +184,7 @@ export function buildOwnerDailyReceipts(data = {}, date, cashExpenseRows = []) {
     pendingPosReceipts:usesReceivedCash ? data.pos_pending_receipts || [] : [],
     receipts, entered, deliveredUnpaidInvoices, deliveredUnpaid:money(deliveredUnpaid),
     bankDeposits:money(cashDeposited), approvedExpenses:money(sum(expenses,'amount')),
-    cashExpenseRows, cashExpensesPaid:money(cashExpensesPaid),
+    cashExpenseRows, cashExpensesPaid:money(cashExpensesPaid), gcashExpensesPaid,
     buybackCashPaid:money(buybackCashPaid), buybackResaleCash:money(buybackResaleCash),
     buybackPaidRows, buybackResaleRows,
     expensesNeedingReview, netRecordedCash:money(totals.cash + buybackResaleCash - cashExpensesPaid - buybackCashPaid - cashDeposited),
