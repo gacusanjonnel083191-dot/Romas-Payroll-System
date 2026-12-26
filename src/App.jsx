@@ -25,6 +25,8 @@ import {
 } from './productionForecastPolicy.js'
 import {summarizeAcceptedOnlineOrders} from './customerOrderForecast.js'
 import StaffOrderQueue from './customerOrders/StaffOrderQueue.jsx'
+import DeliveryFeeChecker from './customerOrders/DeliveryFeeChecker.jsx'
+import {canAccessDeliveryFeeChecker} from './customerOrders/deliveryFeeChecker.mjs'
 import RetailInvoiceCard, {useRetailInvoiceRegister} from './customerOrders/RetailInvoiceList.jsx'
 import {isWebsiteOrderLedgerEntry,manilaInvoiceDay,mergeInvoiceCards,onlineInvoiceMatchesStatus,sharedInvoiceDays} from './customerOrders/invoiceRegister.mjs'
 import {fetchOnlineInvoicePrintPages} from './customerOrders/bulkInvoicePrint.mjs'
@@ -38422,7 +38424,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  {activeTab==='posMonitor' && <PosMonitorPanel adminRole={adminRole} isOwnerRole={isOwnerRole} currentAdminLabel={currentAdminLabel} logAudit={logAudit} />}
  {canManageEventPreOrders && chatInboxOpen && <OrderChatAlerts alerts={allChatAlerts} unreadCount={chatAlertCount} onOpen={openChatDestination} onClose={()=>setChatInboxOpen(false)}/>}
  {activeTab==='eventPreOrders' && canManageEventPreOrders && <EventPreOrders chatFocus={chatFocus} chatAlerts={allChatAlerts} client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} enabled={EVENT_PREORDERS_ENABLED} onAlertsChange={refreshEventPreOrderAlerts} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={refreshAfterOnlinePayment} />}
- {activeTab==='customerOrders' && ONLINE_FORECAST_ENABLED && <div className="customer-order-module"><StaffOrderQueue orderKind="regular" chatFocus={chatFocus?.eventId?null:chatFocus} chatAlerts={canManageEventPreOrders?orderChatAlerts.chats:[]} onOpenChat={openChatAlert} onChatAlertsChange={refreshEventPreOrderAlerts} client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} onOrdersChange={updateCustomerOrderCount} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={refreshAfterOnlinePayment} embedded /></div>}
+ {activeTab==='customerOrders' && ONLINE_FORECAST_ENABLED && <div className="customer-order-module">{canAccessDeliveryFeeChecker(adminAuthUser,adminAuthProfile) && <DeliveryFeeChecker />}<StaffOrderQueue orderKind="regular" chatFocus={chatFocus?.eventId?null:chatFocus} chatAlerts={canManageEventPreOrders?orderChatAlerts.chats:[]} onOpenChat={openChatAlert} onChatAlertsChange={refreshEventPreOrderAlerts} client={supabase} serviceUrl={supabaseUrl} publishableKey={supabaseKey} onOrdersChange={updateCustomerOrderCount} onForecastChanged={()=>setOnlineForecastRefresh(value=>value+1)} onPaymentRecorded={refreshAfterOnlinePayment} embedded /></div>}
  {activeTab==='cartLoans' && isOwnerRole && <RollingCartLoans supabase={supabase} today={today} />}
 
  {/* DASHBOARD */}
