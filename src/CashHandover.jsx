@@ -9,14 +9,15 @@ const manilaNow = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0
 
 export default function CashHandover({ date, report, rows, supabase, onSaved, onReviewExpenses, disabled }) {
   const [intakeResult, setIntake] = useState(null)
-  const [intakeError, setIntakeError] = useState(false)
   const [intakeRefresh, setIntakeRefresh] = useState(0)
-  const intake = intakeResult?.date === date && intakeResult?.refresh === intakeRefresh ? intakeResult.latest : null
+  const currentIntake = intakeResult?.date === date && intakeResult?.refresh === intakeRefresh ? intakeResult : null
+  const intake = currentIntake?.latest || null
+  const intakeError = Boolean(currentIntake?.error)
   useEffect(() => {
     let current = true
     supabase.rpc('daily_cash_handover_intake', { p_day:date }).then(({data,error})=>{
       if (!current) return
-      setIntake({date, refresh:intakeRefresh, latest:error ? null : data?.latest || null}); setIntakeError(Boolean(error))
+      setIntake({date, refresh:intakeRefresh, latest:error ? null : data?.latest || null, error:Boolean(error)})
     })
     return () => { current = false }
   }, [supabase,date,intakeRefresh,rows[0]?.id])
@@ -44,7 +45,7 @@ export default function CashHandover({ date, report, rows, supabase, onSaved, on
   const selectedHandover = latest?.event_type === 'count' ? rows.find(row=>row.id===latest.previous_id) : latest
   const countTally = latest?.owner_physical_count != null && selectedHandover?.notes?.includes('declaration '+intake?.id+' (') &&
     cents(latest.owner_physical_count) === cents(intake?.cash) && cents(latest.cash_handed_over) === cents(intake?.cash)
-  const tally = intakeError ? 'Declaration unavailable' : !intake ? intakeResult?.date === date && intakeResult?.refresh === intakeRefresh ? 'Not submitted' : 'Loading declaration…' :
+  const tally = intakeError ? 'Declaration unavailable' : !intake ? currentIntake ? 'Not submitted' : 'Loading declaration…' :
     !cashEvidence || !expenseEvidence || !gcashEvidence ? 'Incomplete records' :
     cents(intake.cash)!==cents(report.netRecordedCash) || cents(intake.expenses)!==cents(report.approvedExpenses) ||
     cents(intake.gcash)!==cents(report.totals.gcash) || (latest?.owner_physical_count != null && !countTally) ? 'Needs review' :
