@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs'
 import {buildOwnerDailyReceipts} from '../src/ownerDailyReceipts.js'
 const owner=readFileSync(new URL('../src/CashHandover.jsx',import.meta.url),'utf8')
 const intake=readFileSync(new URL('../src/DailyHandoverEntry.jsx',import.meta.url),'utf8')
-const sql=readFileSync(new URL('../supabase/migrations/20261226000000_daily_handover_intake.sql',import.meta.url),'utf8')
+const sql=readFileSync(new URL('../supabase/migrations/20261226093650_daily_handover_intake.sql',import.meta.url),'utf8')
 test('a slow date switch cannot expose or copy the previous day',()=>{
   const selector=owner.match(/const currentIntake = (.*)/)[1]
   const select=new Function('intakeResult','date','intakeRefresh','return '+selector)
