@@ -44,7 +44,7 @@ export function normalizeLiveOrder(order) {
     packaging:order.packaging, status:order.status, paymentStatus:order.payment_status,
     paidAt:order.paid_at, refundedAt:order.refunded_at,
     pickupAddress:order.pickup_address_snapshot,
-    retailInvoice:order.retailInvoice || null,
+    retailInvoice:order.retailInvoice || null, cartEdit:order.cartEdit || null,
     receipt:order.receipt ? {
       saleId:order.receipt.sale_id, paymentMethod:order.receipt.payment_method,
       referenceNumber:order.receipt.reference_number, amount:Number(order.receipt.amount),
@@ -61,3 +61,4 @@ export function normalizeLiveOrder(order) {
     messages:order.messages.map(item=>({id:item.id,from:item.sender,text:item.body,at:item.created_at})),
   };
 }
+

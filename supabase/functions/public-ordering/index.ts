@@ -1,3 +1,4 @@
+import {orderEditEligibility} from './order-edit-policy.mjs'
 import {isDuplicatePaymentReference, staffPaymentFailure} from './payment-errors.mjs'
 import {isClosedFulfillmentDate, CHRISTMAS_CLOSURE_MESSAGE} from './fulfillment-closure.mjs'
 import {orderPaymentMethods} from './handoff-payments.mjs'
@@ -17,6 +18,7 @@ import {
   validPhone, validRequestId,
 } from './rules.mjs'
 
+const CART_EDITS_ENABLED = Deno.env.get('PUBLIC_CUSTOMER_CART_EDITS_ENABLED') === 'true'
 const SUBMISSIONS_ALLOWED_BY_SERVER = Deno.env.get('PUBLIC_ORDERING_SUBMISSIONS_ENABLED') === 'true'
 const DELIVERY_ALLOWED_BY_SERVER = Deno.env.get('PUBLIC_ORDERING_DELIVERY_ENABLED') === 'true'
 const ONLINE_DELIVERY_ORIGIN = 'Dagupan City - Malued (Centrum Gas)'
@@ -113,7 +115,13 @@ async function orderDetail(admin: Client, orderId: string, includeAudit = false)
       }
     }
   }
-  if (!includeAudit) return {...order, items: items || [], messages: messages || [], receipt, retailInvoice:invoice}
+  let cartEdit = null
+  if (CART_EDITS_ENABLED) {
+    const {data:revision,error:revisionError} = await admin.from('customer_cart_revisions')
+      .select('id,items,subtotal,state,created_at').eq('order_id',orderId).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(1).maybeSingle()
+    if (!revisionError) cartEdit = {mode:revision?.state === 'pending' ? 'pending' : orderEditEligibility(order), version:order.updated_at, revision}
+  }
+  if (!includeAudit) return {...order, items: items || [], messages: messages || [], receipt, retailInvoice:invoice, cartEdit}
   const [{data: events, error: eventError},{data: removal, error: removalError}] = await Promise.all([
     admin.from('customer_order_events')
       .select('id,actor,actor_admin_user_id,old_status,new_status,note,created_at')
@@ -130,7 +138,7 @@ async function orderDetail(admin: Client, orderId: string, includeAudit = false)
     if (actorError) return null
     actorNames = new Map((actors || []).map(actor => [actor.id, actor.full_name]))
   }
-  return {...order, items: items || [], messages: messages || [], receipt, retailInvoice:invoice, retailInvoiceRemoval:removal,
+  return {...order, items: items || [], messages: messages || [], receipt, retailInvoice:invoice, retailInvoiceRemoval:removal, cartEdit,
     events:(events || []).map(event => ({...event,
       actor_name:event.actor_admin_user_id ? actorNames.get(event.actor_admin_user_id) || 'Former staff member' : null}))}
 }
@@ -355,6 +363,42 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       reused:data[0].reused})
   }
 
+  if (action === 'customer-cart-quote' || action === 'customer-cart-save') {
+    if (!CART_EDITS_ENABLED) return reply(404,{ok:false,message:'Cart editing is not available yet.'})
+    const owned = await customerOrder(admin,body)
+    if (!owned) return reply(404,{ok:false,message:'Order not found.'})
+    const limit = await consumeRateLimit(admin,rateSecret,'cart-edit-per-order',owned.id,22,600)
+    if (limit !== 'allowed') return reply(limit === 'limited' ? 429 : 503,{ok:false,message:'Cart editing is temporarily unavailable. Try again shortly.'})
+    const control = await orderingControl(admin)
+    if (!control?.enabled) return reply(503,{ok:false,message:'Online ordering is closed. Please contact Roma’s team.'})
+    const detail = await orderDetail(admin,owned.id)
+    if (!detail) return reply(503,{ok:false,message:'Could not load this cart. Try again.'})
+    if (!detail.cartEdit || !['direct','staff_review'].includes(detail.cartEdit.mode))
+      return reply(409,{ok:false,message:detail.cartEdit?.mode==='pending'?'Your revised cart is already waiting for staff review.':'The edit window has closed or this order can no longer be edited.'})
+    if (body.version !== detail.updated_at) return reply(409,{ok:false,message:'Your order changed. Refresh it and review again.'})
+    const prior = new Map(detail.items.map(item=>[item.product_id,item]))
+    const menu = catalog.map(p=>({...p,price:christmasPartyPrice(p.id,p.price,Date.now())}))
+    const cartCatalog = menu.map(p=>prior.has(p.id) ? {...p,price:Number(prior.get(p.id)?.unit_price)} : p)
+    for (const [id,item] of prior) if (!menu.some(p=>p.id===id))
+      cartCatalog.push({id,name:item.product_name,unitLabel:item.unit_label,piecesPerUnit:item.pieces_per_unit,price:Number(item.unit_price)} as typeof cartCatalog[number])
+    if (!Array.isArray(body.items) || body.items.some(line=>line && !menu.some(p=>p.id===line.id) && line.quantity>(prior.get(line.id)?.quantity??0)))
+      return reply(422,{ok:false,message:'An unavailable item cannot be added. Check the cart and try again.'})
+    const priced = pricedItems(body.items,cartCatalog)
+    if (!priced) return reply(422,{ok:false,message:'Keep at least one item and check the quantities.'})
+    if (priced.lines.length===detail.items.length && priced.lines.every(line=>prior.get(line.id)?.quantity===line.quantity))
+      return reply(422,{ok:false,message:'Change a quantity or add an item first.'})
+    const deliveryFee=Number(detail.delivery_fee)
+    if (action === 'customer-cart-quote') return reply(200,{ok:true,mode:detail.cartEdit.mode,subtotal:priced.subtotal,deliveryFee,total:priced.subtotal+deliveryFee})
+    if (body.expectedSubtotal !== priced.subtotal || body.expectedMode !== detail.cartEdit.mode)
+      return reply(409,{ok:false,message:'The total or order status changed. Review your cart again.'})
+    const {data,error} = await admin.rpc('customer_change_cart',{
+      p_order_id:owned.id,p_operation:'submit',p_access_hash:owned.access_token_hash,p_version:detail.updated_at,
+      p_items:priced.lines,p_revision_id:null,p_staff_id:null,p_expected_mode:detail.cartEdit.mode,
+    })
+    if (error) return reply(409,{ok:false,message:'The revised cart was not saved. Refresh the order and check its status and cutoff.'})
+    return reply(200,{ok:true,...data})
+  }
+
   if (action === 'customer-get' || action === 'customer-message') {
     const order = await customerOrder(admin, body)
     if (!order) return reply(404, {ok:false, message:'Order not found.'})
@@ -371,7 +415,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     return error ? reply(503, {ok:false, message:'Message could not be saved.'}) : reply(200, {ok:true})
   }
 
-  if (!['staff-list','staff-retail-invoices','staff-get','staff-team-note','staff-status','staff-handoff','staff-phone-confirm','staff-message','staff-pay','staff-advance','staff-return-advance','staff-refund','staff-forecast','staff-ordering-set','staff-delivery-route','staff-delivery-quote','staff-invoice-review','staff-chat-badge','staff-chat-read'].includes(action)) return reply(400, {ok:false, message:'Unknown action.'})
+  if (!['staff-list','staff-retail-invoices','staff-get','staff-team-note','staff-status','staff-handoff','staff-phone-confirm','staff-message','staff-pay','staff-advance','staff-return-advance','staff-refund','staff-forecast','staff-ordering-set','staff-delivery-route','staff-delivery-quote','staff-invoice-review','staff-chat-badge','staff-chat-read','staff-cart-review'].includes(action)) return reply(400, {ok:false, message:'Unknown action.'})
   const staff = await staffIdentity(admin, request)
   if (!staff) return reply(403, {ok:false, message:'Authorized ordering staff only.'})
   if (!canPerformStaffAction(staff.accessLevel, action)) {
@@ -552,6 +596,24 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
   if (action === 'staff-get') {
     const detail = await orderDetail(admin, orderId, true)
     return detail ? reply(200, {ok:true, order:detail}) : reply(404, {ok:false, message:'Order not found.'})
+  }
+  if (action === 'staff-cart-review') {
+    if (!CART_EDITS_ENABLED) return reply(404,{ok:false,message:'Cart editing is not available yet.'})
+    if (!validRequestId(body.revisionId) || (body.decision!=='approve' && body.decision!=='decline'))
+      return reply(422,{ok:false,message:'Choose a valid revision and decision.'})
+    if (body.decision==='approve') {
+      const detail = await orderDetail(admin,orderId)
+      if (!detail || !['direct','staff_review'].includes(orderEditEligibility(detail)))
+        return reply(409,{ok:false,message:'The cutoff passed or this order can no longer be edited.'})
+      if (detail.payment_status!=='unpaid' || Number(detail.advance_payment_amount)>0 || detail.paid_at || detail.refunded_at)
+        return reply(409,{ok:false,message:'This order has a payment. Handle the adjustment separately; approval will not charge or refund anyone.'})
+    }
+    const {data,error} = await admin.rpc('customer_change_cart',{
+      p_order_id:orderId,p_operation:body.decision,p_access_hash:null,p_version:null,
+      p_items:null,p_revision_id:body.revisionId,p_staff_id:staff.id,p_expected_mode:null,
+    })
+    if (error) return reply(409,{ok:false,message:'Revision not applied. Reload the order and check its status, invoice, and cutoff.'})
+    return reply(200,{ok:true,...data})
   }
   if (action === 'staff-team-note') {
     const note = typeof body.note === 'string' ? body.note.trim() : null
@@ -746,6 +808,7 @@ Deno.serve(async request => {
   try { return await handle(admin, request, body, key) }
   catch { return response(origin, 503, {ok:false, message:'Ordering is temporarily unavailable.'}) }
 })
+
 
 
 

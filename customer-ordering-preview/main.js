@@ -273,6 +273,81 @@ function orderDetail(order,from){
     <h3 style="margin-top:24px">Order chat</h3>${chatBox(order,from)}
     ${from==='customer'?`<p class="footnote">${LIVE_ORDERING?'Keep your order access link private. Anyone with it can view this order.':'Preview only: all orders and messages are stored in this browser. Customer identity verification is required before public launch.'}</p>`:''}</div>`;
 }
+let cartRevision=null;
+let cartRevisionBusy=false;
+function renderCustomerCart(order){
+  const edit=order.cartEdit;
+  if (!LIVE_ORDERING || !edit) return '';
+  const mode=edit.mode;
+  const editing=cartRevision?.id===order.id;
+  if (mode==='pending') return '<div class="receipt-action"><strong>Revised cart waiting for staff review</strong><p>Your original order is still confirmed as shown below.</p></div>';
+  const previous=edit.revision?.state==='declined' ? '<p class="hint">Your previous revised cart was not approved. Your order was not changed.</p>' : '';
+  if (!['direct','staff_review'].includes(mode)) return previous + (mode==='cutoff_passed' ? '<p class="hint">The order edit cutoff has passed.</p>' : '');
+  if (!editing) return previous + `<button type="button" class="btn" data-edit-cart="${esc(order.id)}">Edit order items</button>`;
+  const products=new Map(PRODUCTS.map(p=>[p.id,p.name]));
+  for (const item of order.items) products.set(item.id,item.name);
+  const rows=[...products].map(([id,name])=>`<label class="cart-row"><span class="name">${esc(name)}</span><input aria-label="${esc(name)} quantity" name="qty:${esc(id)}" type="number" min="0" max="999" step="1" value="${esc(cartRevision.quantities[id] || 0)}" ${cartRevisionBusy?'disabled':''}></label>`).join('');
+  const quote=cartRevision.quote;
+  return `<form class="receipt-action" data-order-cart-revision><h3>Edit order items</h3>
+  <p class="hint">Set a quantity to 0 to remove it. Your delivery date, address and fee stay the same.</p>
+  ${mode==='staff_review'?'<p>Roma’s team must approve this change. No payment is collected or refunded here.</p>':''}
+  <div style="max-height:280px;overflow:auto">${rows}</div>
+  ${cartRevision.error?`<p role="alert">${esc(cartRevision.error)}</p>`:''}
+  ${quote?`<p>Subtotal: ${money(quote.subtotal)} · Delivery: ${money(quote.deliveryFee)} · <strong>New total: ${money(quote.total)}</strong></p>`:''}
+  <button type="submit" class="btn btn-primary" ${cartRevisionBusy?'disabled':''}>${cartRevisionBusy?'Please wait…':quote?(mode==='staff_review'?'Send for staff review':'Save changes'):'Review new total'}</button>
+  <button type="button" class="btn" data-cancel-cart-revision ${cartRevisionBusy?'disabled':''}>Cancel</button></form>`;
+}
+async function submitCustomerCartRevision(form){
+  if (!cartRevision || cartRevisionBusy) return;
+  const revision=cartRevision;
+  const order=db.orders.find(o=>o.id===revision.id);
+  const receipt=liveReceipts.find(o=>o.orderCode===order?.orderCode);
+  if (!order || !receipt) return;
+  const items=[...new FormData(form)].filter(([key,value])=>key.startsWith('qty:')&&Number(value)>0)
+    .map(([key,value])=>({id:key.slice(4),quantity:Number(value)}));
+  const inputKey=JSON.stringify(items);
+  const quote=revision.quote?.inputKey===inputKey ? revision.quote : null;
+  revision.error='';
+  cartRevisionBusy=true;render();
+  try{
+    const payload={...receipt,version:revision.version,items};
+    if (!quote){
+      revision.quote=null;
+      revision.quote={...await liveCall('customer-cart-quote',payload),inputKey};
+    }else{
+      const result=await liveCall('customer-cart-save',{...payload,expectedSubtotal:quote.subtotal,expectedMode:quote.mode});
+      cartRevision=null;
+      await refreshLiveOrders();
+      notify(result.state==='pending'?'Revised cart sent for staff review':'Your order was updated');
+    }
+  }catch(e){revision.error=e.message;revision.quote=null;}
+  finally{cartRevisionBusy=false;render();}
+}
+app.addEventListener('click',event=>{
+  const button=event.target.closest('[data-edit-cart],[data-cancel-cart-revision]');
+  if (!button || cartRevisionBusy) return;
+  if (button.hasAttribute('data-cancel-cart-revision')) {cartRevision=null;render();return;}
+  const o=db.orders.find(x=>x.id===button.dataset.editCart);
+  if (o && ['direct','staff_review'].includes(o.cartEdit?.mode)){
+    cartRevision={id:o.id,version:o.cartEdit.version,quantities:Object.fromEntries(o.items.map(i=>[i.id,i.quantity])),quote:null,error:''};
+    render();
+  }
+});
+app.addEventListener('input',event=>{
+  const input=event.target;
+  if (!cartRevision || !input.name?.startsWith('qty:') || !input.closest('[data-order-cart-revision]')) return;
+  cartRevision.quantities[input.name.slice(4)]=input.value;
+  if(cartRevision.quote){
+    cartRevision.quote=null;
+    const button=input.form?.querySelector('[type="submit"]');
+    if(button)button.textContent='Review new total';
+  }
+});
+app.addEventListener('submit',event=>{
+  if(!event.target.matches('[data-order-cart-revision]'))return;
+  event.preventDefault();
+  void submitCustomerCartRevision(event.target);
+});
 function customerOrderDetail(order){
   const invoice=LIVE_ORDERING && order.retailInvoice?.status==='active'
     ? `<div class="receipt-action"><strong>Retail order invoice ${esc(order.retailInvoice.invoice_number)}</strong><p class="hint">Your confirmed items, retail prices, delivery fee, and fulfillment details are recorded here. Your payment receipt is separate.</p><button class="btn btn-primary" data-print-invoice="${esc(order.id)}">Print retail order invoice</button></div>`
@@ -296,7 +371,7 @@ function customerOrderDetail(order){
         : ''
     : '';
   return confirmation + orderDetail(order,'customer')
-    .replace('<h3 style="margin-top:24px">Order chat</h3>', `${invoice}${payment}<h3 style="margin-top:24px">Order chat</h3>`);
+    .replace('<h3 style="margin-top:24px">Order chat</h3>', `${invoice}${payment}${renderCustomerCart(order)}<h3 style="margin-top:24px">Order chat</h3>`);
 }
 function renderOrders(){const orders=[...db.orders].reverse();const selected=db.orders.find(o=>o.id===selectedId)||orders[0];return `<main class="shell"><div class="page-head"><h1>My orders</h1><p>Follow your request and talk with Roma's team.</p>${LIVE_ORDERING&&liveReceipts.length?'<button class="btn" data-refresh-order-status>Check order status</button>':''}</div>${orderAppDownloadMarkup({liveOrdering:LIVE_ORDERING,hasSavedOrder:liveReceipts.length>0})}<div class="order-grid"><div class="order-list">${orders.length?orders.map(orderTile).join(''):'<div class="empty">No orders yet. Your first sweet moment is waiting.</div>'}<button class="btn btn-primary" data-nav="shop">+ Start a new order</button></div>${selected?`<div class="customer-order-column">${customerOrderDetail(selected)}</div>`:''}</div>${orderAppFooterMarkup({liveOrdering:LIVE_ORDERING,hasSavedOrder:liveReceipts.length>0})}</main>`;}
 function renderStaff(){const counts={pending:db.orders.filter(o=>o.status==='pending_confirmation').length,scheduled:db.orders.filter(o=>['accepted','preparing'].includes(o.status)).length,activeChat:db.orders.filter(o=>o.messages.at(-1)?.from==='customer').length,today:db.orders.filter(o=>o.date===phDate()).length};const selected=db.orders.find(o=>o.id===selectedId)||db.orders.at(-1);return `<main class="shell"><div class="page-head"><span class="pill">STAFF PREVIEW</span><h1>Order command center</h1><p>Review requests, manage preparation and reply to customers. This dashboard is a browser-only demo.</p></div><div class="metric-grid"><div class="metric"><strong>${counts.pending}</strong><span>Need confirmation</span></div><div class="metric"><strong>${counts.scheduled}</strong><span>Accepted / preparing</span></div><div class="metric"><strong>${counts.today}</strong><span>Scheduled today</span></div><div class="metric"><strong>${counts.activeChat}</strong><span>Customer replies to review</span></div></div><div class="staff-layout"><div class="staff-sidebar"><button data-staff="orders" class="${staffView==='orders'?'active':''}">▤ &nbsp; Order queue</button><button data-staff="selected" class="${staffView==='selected'?'active':''}">◉ &nbsp; Selected order</button><button data-staff="settings" class="${staffView==='settings'?'active':''}">⚙ &nbsp; Delivery settings</button><div class="quote-box">Live integration will place accepted customer orders into production planning and completed paid orders into sales once. It is not connected in this preview.</div></div><div>${staffView==='orders'?`<div class="panel"><h3>Customer requests</h3><div class="table-wrap"><table class="orders-table"><thead><tr><th>Order</th><th>Customer</th><th>Date & time</th><th>Branch</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${[...db.orders].reverse().map(o=>`<tr><td><strong>${esc(o.id)}</strong>${o.sample?'<br><small>Sample</small>':''}</td><td>${esc(o.name)}</td><td>${formatDate(o.date)}<br>${formatTime(o.time)}</td><td>${esc(o.branch)}</td><td>${money(o.total)}</td><td><span class="status ${o.status}">${esc(o.status.replaceAll('_',' '))}</span></td><td><button data-open-staff="${esc(o.id)}">Open →</button></td></tr>`).join('')}</tbody></table></div></div>`:staffView==='settings'?settingsPanel():selected?`<div class="panel"><div class="field"><label for="status-update">Update status</label><select id="status-update" data-status="${esc(selected.id)}">${['pending_confirmation','accepted','preparing','ready','out_for_delivery','completed','declined','cancelled'].map(s=>`<option value="${s}" ${selected.status===s?'selected':''}>${s.replaceAll('_',' ')}</option>`).join('')}</select></div><p class="hint">Status changes in this preview are stored only in your browser.</p></div>${orderDetail(selected,'staff')}`:'<div class="empty">Choose an order.</div>'}</div></div></main>`;}
@@ -401,6 +476,7 @@ async function refreshLiveConfig(){
   render();
 }
 function hasCustomerChatDraft(){
+  if (cartRevision) return true;
   return [...app.querySelectorAll('[data-chat] [name="message"]')]
     .some(field=>field===document.activeElement || field.value.trim());
 }
@@ -623,3 +699,4 @@ if(christmasLookActive()) window.setTimeout(()=>{
 if(christmasPartyActive()) window.setTimeout(()=>{
   if(page==='shop') render();
 }, CHRISTMAS_PARTY_END-Date.now()+50);
+

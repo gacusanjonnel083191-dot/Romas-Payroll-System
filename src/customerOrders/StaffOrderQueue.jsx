@@ -507,6 +507,18 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
     finally{setBusy(false)}
   }
 
+  async function reviewCustomerCart(revision,decision) {
+    if (!detail?.id || accessLevel!=='full' || busy || revision?.state!=='pending') return
+    setBusy(true);setError('')
+    try {
+      await request('staff-cart-review',{orderId:detail.id,revisionId:revision.id,decision})
+      if(decision==='approve') onForecastChanged?.()
+      const result=await request('staff-get',{orderId:detail.id})
+      setDetail(result.order)
+      await refresh()
+    } catch(failure){setError(failure.message)}
+    finally{setBusy(false)}
+  }
   async function markOrderChatRead() {
     if (!selectedDetail || busy || !selectedAlert) return
     const lastSeen = Math.max(0,...selectedDetail.messages.filter(item=>item.sender==='customer').map(item=>Number(item.id)))
@@ -727,6 +739,16 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
           {detail.retailInvoice?.status === 'active' && <section className="staff-payment" aria-label="Retail order invoice">
             <h3>Retail order invoice {detail.retailInvoice.invoice_number}</h3>
             <p className="staff-hint">Issued at retail prices when the verified order was accepted. This invoice is separate from reseller invoices and the payment receipt.</p>
+            {detail.cartEdit?.revision?.state==='pending' && <section className="order-cart-review">
+              <h3>Revised cart awaiting review</h3>
+              <p>The current items and invoice below have not changed.</p>
+              <ul>{detail.cartEdit.revision.items.map(item=><li key={item.id}>{item.quantity} × {item.name}</li>)}</ul>
+              <p>Proposed subtotal: ₱{Number(detail.cartEdit.revision.subtotal).toFixed(2)}. Delivery fee unchanged.</p>
+              {detail.payment_status!=='unpaid'||Number(detail.advance_payment_amount)>0
+                ? <p>Payment is recorded. Coordinate any additional payment or refund separately. This will not update the order automatically.</p>
+                : accessLevel==='full' && <button type="button" disabled={busy} onClick={()=>void reviewCustomerCart(detail.cartEdit.revision,'approve')}>Approve revised cart</button>}
+              {accessLevel==='full' && <button type="button" disabled={busy} onClick={()=>void reviewCustomerCart(detail.cartEdit.revision,'decline')}>Decline revision</button>}
+            </section>}
             <TeamNotes key={detail.id} order={detail} canEdit={accessLevel==='full'} busy={busy} setBusy={setBusy}
               request={request} onEditing={setEditingNote}
               onVerified={verified=>setDetail(previous=>previous?.id===verified.id ? verified : previous)} />
@@ -793,5 +815,6 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
     </div>
   </main>
 }
+
 
 
