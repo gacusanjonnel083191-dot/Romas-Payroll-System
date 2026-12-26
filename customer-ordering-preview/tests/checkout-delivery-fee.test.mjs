@@ -29,7 +29,7 @@ test('guest checkout shows fee and total before submit and clears a stale fee',a
   t.mock.method(globalThis,'fetch',async (_url, options)=>{
     const body=JSON.parse(options.body);calls.push(body);
     if(body.action==='config')return Response.json({ok:true,orderingEnabled:true,deliveryAvailable:true,deliveryFeeAtCheckout:true,
-      addressSearchAvailable:false,deliveryCoverage:['Dagupan City'],pickupLocations:[{name:'Dagupan City',hours:{}}]});
+      addressSearchAvailable:true,deliveryCoverage:['Dagupan City'],pickupLocations:[{name:'Dagupan City',hours:{}}]});
     if(body.action==='delivery-quote')return Response.json({ok:true,deliveryFee:nextQuote});
     if(body.action==='submit')return Response.json({ok:false,code:'delivery_quote_changed',message:'The delivery fee changed. Check the new fee before sending.'},{status:409});
     throw new Error(body.action);
@@ -52,7 +52,21 @@ test('guest checkout shows fee and total before submit and clears a stale fee',a
   el('[data-nav=checkout]').click();
   await settle();
   assert.equal(submit().disabled,false,'pickup has no fee gate');
+  const shortcut='[data-action="focus-delivery-address"]';
+  assert.equal(document.querySelector(shortcut),null,'pickup has no delivery shortcut');
   el('[data-type=delivery]').click();
+  const shortcutButton=el(shortcut);
+  assert.equal(shortcutButton.textContent,'Enter your exact address to check delivery fee');
+  assert.equal(shortcutButton.closest('.panel').querySelector('h3').textContent,'1. Pickup or delivery');
+  assert.equal(shortcutButton.closest('.panel').nextElementSibling.querySelector('h3').textContent,'2. Date and time');
+  assert.equal(shortcutButton.type,'button');
+  const callsBeforeShortcut=calls.length;
+  shortcutButton.click();
+  assert.equal(document.activeElement,el('#address-search'));
+  assert.equal(calls.length,callsBeforeShortcut,'shortcut does not make an API request');
+  el('[data-action="manual-address"]').click();
+  el(shortcut).click();
+  assert.equal(document.activeElement,el('#address'));
   assert.equal(submit().disabled,true);
   assert.equal(el('[data-check-delivery-fee]').disabled,true);
   const setPin=(lat,lng)=>{
