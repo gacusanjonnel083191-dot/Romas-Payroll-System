@@ -68,7 +68,13 @@ test('guest checkout shows fee and total before submit and clears a stale fee',a
   el(shortcut).click();
   assert.equal(document.activeElement,el('#address'));
   assert.equal(submit().disabled,true);
-  assert.equal(el('[data-check-delivery-fee]').disabled,true);
+  const feeButton=el('[data-check-delivery-fee]');
+  assert.equal(feeButton.disabled,true);
+  assert.equal(document.querySelectorAll('[data-check-delivery-fee]').length,1);
+  const feeBox=feeButton.closest('.quote-box');
+  assert.ok(el('#addressDetails').compareDocumentPosition(feeBox)&window.Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.equal(feeBox.nextElementSibling,el('[data-action="manual-address"]'));
+  assert.ok(feeBox.compareDocumentPosition(el('#location-map'))&window.Node.DOCUMENT_POSITION_FOLLOWING);
   const setPin=(lat,lng)=>{
     el('#lat').value=lat;el('#lng').value=lng;
     el('#lng').dispatchEvent(new window.Event('change',{bubbles:true}));
