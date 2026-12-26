@@ -1,3 +1,4 @@
+import DeliveryFeeChecker from './DeliveryFeeChecker.jsx'
 import AdvancePayment,{advanceCentavos,balanceCentavos} from './AdvancePayment.jsx'
 import CompletedPaymentFilters from './CompletedPaymentFilters.mjs'
 import {confirmOrderHandoff} from './handoff.mjs'
@@ -135,7 +136,7 @@ function Login({client, stagingPreview}) {
   </div></main>
 }
 
-export default function StaffOrderQueue({client: providedClient = null, serviceUrl = url, publishableKey = key, embedded = false, onOrdersChange, onPaymentRecorded, onVerifiedPayment, onForecastChanged, orderKind = 'all', focusOrderId = null, focusPayment = false, chatFocus = null, chatAlerts = [], onOpenChat, onChatAlertsChange}) {
+export default function StaffOrderQueue({client: providedClient = null, serviceUrl = url, publishableKey = key, embedded = false, canCheckDeliveryFee = false, onOrdersChange, onPaymentRecorded, onVerifiedPayment, onForecastChanged, orderKind = 'all', focusOrderId = null, focusPayment = false, chatFocus = null, chatAlerts = [], onOpenChat, onChatAlertsChange}) {
   const client = useMemo(() => providedClient || (url && key ? createClient(url, key, {
     auth: {persistSession:true, autoRefreshToken:true},
   }) : null), [providedClient])
@@ -582,6 +583,7 @@ export default function StaffOrderQueue({client: providedClient = null, serviceU
     <header><div><p className="staff-kicker">ROMA'S DONUTS · STAFF</p><h1>Customer orders</h1><p>{accessLevel==='full'?'Full access':'View only'}</p></div>
       <div className="staff-header-actions"><button onClick={()=>void refresh()} disabled={loading}>Refresh</button>
         {!embedded && <><a href="/">Main system</a><button onClick={()=>void client.auth.signOut()}>Sign out of main system</button></>}</div></header>
+    {canCheckDeliveryFee && <DeliveryFeeChecker client={client} serviceUrl={serviceUrl} publishableKey={publishableKey} />}
     {!focusOrderId && orderingControl && <section className="staff-ordering-control" aria-label="Customer ordering availability">
       <div><strong role="status">Customer ordering is {orderingControl.enabled?'OPEN':'CLOSED'}</strong>
         <p>{orderingControl.canOpen?'New customer requests follow the published pickup hours and 5 PM next-day cutoff. Delivery requests require a staff quote and customer confirmation.':'Opening is temporarily locked by the server.'}</p>
