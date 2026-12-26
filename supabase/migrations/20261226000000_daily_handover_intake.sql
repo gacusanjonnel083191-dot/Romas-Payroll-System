@@ -10,6 +10,7 @@ create table private.daily_handover_intakes (
   revision integer not null,
   previous_id uuid references private.daily_handover_intakes(id),
   submitted_by uuid not null,
+  handover_at timestamptz not null,
   submitted_at timestamptz not null default now(),
   cash numeric(12,2) not null check(cash >= 0),
   expenses numeric(12,2) not null check(expenses >= 0),
@@ -34,7 +35,7 @@ declare
   closed boolean;
 begin
   if allowed or is_owner then
-    select jsonb_build_object('id',i.id,'cash',i.cash,'expenses',i.expenses,'gcash',i.gcash,'revision',i.revision,'submitted_at',i.submitted_at,'notes',i.notes)
+    select jsonb_build_object('id',i.id,'cash',i.cash,'expenses',i.expenses,'gcash',i.gcash,'revision',i.revision,'submitted_at',i.submitted_at,'handover_at',i.handover_at,'notes',i.notes)
       into latest from private.daily_handover_intakes i
       where i.business_date=p_day and (is_owner or i.submitted_by=auth.uid()) order by i.revision desc limit 1;
     select owner_physical_count is not null into closed from public.cash_handover_events
@@ -44,7 +45,7 @@ begin
   return jsonb_build_object('can_submit',allowed,'latest',latest);
 end;
 $$;
-create function private.submit_daily_cash_handover(p_day date,p_previous_id uuid,p_cash numeric,p_expenses numeric,p_gcash numeric,p_notes text,p_request_id uuid)
+create function private.submit_daily_cash_handover(p_day date,p_previous_id uuid,p_cash numeric,p_expenses numeric,p_gcash numeric,p_notes text,p_request_id uuid,p_handover_at timestamptz)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare
   i private.daily_handover_intakes%rowtype;
@@ -53,6 +54,7 @@ declare
 begin
   if not private.daily_handover_can_submit() then raise exception 'Daily handover submission access required'; end if;
   if p_day is null or p_day>(now() at time zone 'Asia/Manila')::date or p_request_id is null then raise exception 'Valid date and request ID required'; end if;
+  if p_handover_at is null or p_handover_at > clock_timestamp() or (p_handover_at at time zone 'Asia/Manila')::date <> p_day then raise exception 'Actual handover time must be on the business date and not in the future'; end if;
   foreach amount in array array[p_cash,p_expenses,p_gcash] loop
     if amount is null or amount::text in ('NaN','Infinity','-Infinity') or amount<0 or amount>9999999999.99 or amount<>round(amount,2) then
       raise exception 'Enter each amount with no more than two decimal places';
@@ -62,7 +64,7 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('cash-handover:'||p_day::text,0));
   select * into i from private.daily_handover_intakes where request_id=p_request_id;
   if found then
-    if i.submitted_by<>auth.uid() or i.business_date<>p_day or i.previous_id is distinct from p_previous_id or i.cash<>p_cash or i.expenses<>p_expenses or i.gcash<>p_gcash or i.notes is distinct from nullif(trim(p_notes),'') then
+    if i.submitted_by<>auth.uid() or i.business_date<>p_day or i.previous_id is distinct from p_previous_id or i.handover_at<>p_handover_at or i.cash<>p_cash or i.expenses<>p_expenses or i.gcash<>p_gcash or i.notes is distinct from nullif(trim(p_notes),'') then
       raise exception 'Request token already used';
     end if;
     return i.id;
@@ -73,20 +75,20 @@ begin
   select * into i from private.daily_handover_intakes where business_date=p_day order by revision desc limit 1;
   if i.id is distinct from p_previous_id then raise exception 'Handover changed. Refresh before submitting'; end if;
   if i.id is not null and nullif(trim(p_notes),'') is null then raise exception 'Correction reason required'; end if;
-  insert into private.daily_handover_intakes(request_id,business_date,revision,previous_id,submitted_by,cash,expenses,gcash,notes)
-    values(p_request_id,p_day,coalesce(i.revision,0)+1,i.id,auth.uid(),p_cash,p_expenses,p_gcash,nullif(trim(p_notes),'')) returning id into row_id;
+  insert into private.daily_handover_intakes(request_id,business_date,revision,previous_id,submitted_by,handover_at,cash,expenses,gcash,notes)
+    values(p_request_id,p_day,coalesce(i.revision,0)+1,i.id,auth.uid(),p_handover_at,p_cash,p_expenses,p_gcash,nullif(trim(p_notes),'')) returning id into row_id;
   return row_id;
 end;
 $$;
 revoke all on function private.daily_handover_can_submit() from public,anon,authenticated;
-revoke all on function private.daily_handover_intake(date), private.submit_daily_cash_handover(date,uuid,numeric,numeric,numeric,text,uuid) from public,anon;
-grant execute on function private.daily_handover_intake(date), private.submit_daily_cash_handover(date,uuid,numeric,numeric,numeric,text,uuid) to authenticated;
+revoke all on function private.daily_handover_intake(date), private.submit_daily_cash_handover(date,uuid,numeric,numeric,numeric,text,uuid,timestamptz) from public,anon;
+grant execute on function private.daily_handover_intake(date), private.submit_daily_cash_handover(date,uuid,numeric,numeric,numeric,text,uuid,timestamptz) to authenticated;
 create function public.daily_cash_handover_intake(p_day date) returns jsonb language sql security invoker set search_path='' as $$
   select private.daily_handover_intake(p_day)
 $$;
-create function public.submit_daily_cash_handover(p_day date,p_previous_id uuid,p_cash numeric,p_expenses numeric,p_gcash numeric,p_notes text,p_request_id uuid) returns uuid language sql security invoker set search_path='' as $$
-  select private.submit_daily_cash_handover(p_day,p_previous_id,p_cash,p_expenses,p_gcash,p_notes,p_request_id)
+create function public.submit_daily_cash_handover(p_day date,p_previous_id uuid,p_cash numeric,p_expenses numeric,p_gcash numeric,p_notes text,p_request_id uuid,p_handover_at timestamptz) returns uuid language sql security invoker set search_path='' as $$
+  select private.submit_daily_cash_handover(p_day,p_previous_id,p_cash,p_expenses,p_gcash,p_notes,p_request_id,p_handover_at)
 $$;
-revoke all on function public.daily_cash_handover_intake(date), public.submit_daily_cash_handover(date,uuid,numeric,numeric,numeric,text,uuid) from public,anon;
-grant execute on function public.daily_cash_handover_intake(date), public.submit_daily_cash_handover(date,uuid,numeric,numeric,numeric,text,uuid) to authenticated;
+revoke all on function public.daily_cash_handover_intake(date), public.submit_daily_cash_handover(date,uuid,numeric,numeric,numeric,text,uuid,timestamptz) from public,anon;
+grant execute on function public.daily_cash_handover_intake(date), public.submit_daily_cash_handover(date,uuid,numeric,numeric,numeric,text,uuid,timestamptz) to authenticated;
 commit;
