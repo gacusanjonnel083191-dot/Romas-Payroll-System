@@ -87,3 +87,32 @@
   .customer-order-module .staff-ordering-control { align-items:stretch; flex-direction:column; }
   .customer-order-module .staff-app header { align-items:start; flex-direction:column; }
 }
+
+.customer-order-module .staff-fee-checker {
+  margin: 14px 0;
+  background: #fff9e7;
+  border: 1px solid #d6aa61;
+  color: #461414;
+  font-size: 14px;
+}
+.customer-order-module .staff-fee-heading,
+.customer-order-module .staff-fee-search,
+.customer-order-module .staff-fee-selection {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+}
+.customer-order-module .staff-fee-heading { justify-content: space-between; }
+.customer-order-module .staff-fee-heading h2 { margin: 0 0 4px; font-size: 19px; }
+.customer-order-module .staff-fee-heading p,
+.customer-order-module .staff-fee-selection p { margin: 0; }
+.customer-order-module .staff-fee-checker button { min-height: 44px; }
+.customer-order-module .staff-fee-checker form { margin-top: 14px; gap: 6px; }
+.customer-order-module .staff-fee-checker label { font-weight: 700; }
+.customer-order-module .staff-fee-search input { flex: 1 1 240px; width: auto; min-width: 0; }
+.customer-order-module .staff-fee-matches { margin: 12px 0; max-width: 700px; display: grid; gap: 6px; }
+.customer-order-module .staff-fee-matches p,
+.customer-order-module .staff-fee-note { margin: 10px 0 0; }
+.customer-order-module .staff-fee-matches button { background: white; color: #461414; border-color: #d6aa61; text-align: left; overflow-wrap: anywhere; }
+.customer-order-module .staff-fee-matches button:hover { background: #ffe8a8; }
+.customer-order-module .staff-fee-selection { margin-top: 12px; overflow-wrap: anywhere; }
+.customer-order-module .staff-fee-quote { border: 1px solid #93ad82; border-radius: 9px; background: #eff8e9; color: #23461d; padding: 10px 12px; }
+.customer-order-module .staff-fee-quote strong { font-size: 22px; }

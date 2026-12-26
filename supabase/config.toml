@@ -1,2 +1,5 @@
 [functions.public-ordering]
 verify_jwt = false
+
+[functions.staff-delivery-fee]
+verify_jwt = true
