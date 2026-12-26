@@ -8,14 +8,15 @@ const button = { minHeight:44, padding:'10px 14px', border:0, borderRadius:7, ba
 const manilaNow = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0,16)
 
 export default function CashHandover({ date, report, rows, supabase, onSaved, onReviewExpenses, disabled }) {
-  const [intake, setIntake] = useState(null)
+  const [intakeResult, setIntake] = useState(null)
   const [intakeError, setIntakeError] = useState(false)
   const [intakeRefresh, setIntakeRefresh] = useState(0)
+  const intake = intakeResult?.date === date && intakeResult?.refresh === intakeRefresh ? intakeResult.latest : null
   useEffect(() => {
     let current = true
     supabase.rpc('daily_cash_handover_intake', { p_day:date }).then(({data,error})=>{
       if (!current) return
-      setIntake(error ? null : data?.latest || null); setIntakeError(Boolean(error))
+      setIntake({date, refresh:intakeRefresh, latest:error ? null : data?.latest || null}); setIntakeError(Boolean(error))
     })
     return () => { current = false }
   }, [supabase,date,intakeRefresh,rows[0]?.id])
@@ -43,7 +44,7 @@ export default function CashHandover({ date, report, rows, supabase, onSaved, on
   const selectedHandover = latest?.event_type === 'count' ? rows.find(row=>row.id===latest.previous_id) : latest
   const countTally = latest?.owner_physical_count != null && selectedHandover?.notes?.includes('declaration '+intake?.id+' (') &&
     cents(latest.owner_physical_count) === cents(intake?.cash) && cents(latest.cash_handed_over) === cents(intake?.cash)
-  const tally = intakeError ? 'Declaration unavailable' : !intake ? 'Not submitted' :
+  const tally = intakeError ? 'Declaration unavailable' : !intake ? intakeResult?.date === date && intakeResult?.refresh === intakeRefresh ? 'Not submitted' : 'Loading declaration…' :
     !cashEvidence || !expenseEvidence || !gcashEvidence ? 'Incomplete records' :
     cents(intake.cash)!==cents(report.netRecordedCash) || cents(intake.expenses)!==cents(report.approvedExpenses) ||
     cents(intake.gcash)!==cents(report.totals.gcash) || (latest?.owner_physical_count != null && !countTally) ? 'Needs review' :
@@ -82,12 +83,12 @@ export default function CashHandover({ date, report, rows, supabase, onSaved, on
       <button type="button" onClick={()=>setIntakeRefresh(value=>value+1)}>Refresh declaration</button>
       <p role="status"><strong>{tally}</strong></p>
       {intakeError ? <p role="alert">Declaration source unavailable.</p> : !intake ? <p>No declaration loaded for this date.</p> : <>
-        <p>Submitted {time(intake.submitted_at)} · Revision {intake.revision}. {latest?.owner_physical_count != null ? 'An owner physical count exists for this date.' : 'Owner physical count pending.'}</p>
+        <p>Submitted {time(intake.submitted_at)} · Handed over {intake.handover_at ? time(intake.handover_at) : 'Time unverified'} · Revision {intake.revision}. {latest?.owner_physical_count != null ? 'An owner physical count exists for this date.' : 'Owner physical count pending.'}</p>
         <p>Cash declared {peso(intake.cash)} · Expense total declared {peso(intake.expenses)} · GCash customer receipts declared {peso(intake.gcash)}</p>
-        <p>Recorded net cash {peso(report.netRecordedCash)} · Approved expenses {peso(report.approvedExpenses)} · GCash receipts recorded {peso(report.totals.gcash)}</p>
-        <p>Differences (declared less recorded): Cash {cashEvidence ? peso(intake.cash-report.netRecordedCash) : 'Incomplete source'} · Expense {expenseEvidence ? peso(intake.expenses-report.approvedExpenses) : 'No approved source rows'} · GCash {gcashEvidence ? peso(intake.gcash-report.totals.gcash) : 'No recorded source rows'}</p>
+        <p>Recorded net cash {peso(report.netRecordedCash)} · Approved expenses dated {date}, all payment methods {peso(report.approvedExpenses)} · GCash receipts recorded {peso(report.totals.gcash)}</p>
+        <p>Differences (declared less recorded): Cash {cashEvidence ? peso(intake.cash-report.netRecordedCash) : 'Incomplete source'} · Expense {expenseEvidence ? peso(intake.expenses-report.approvedExpenses) : 'No approved rows; zero not verified'} · GCash {gcashEvidence ? peso(intake.gcash-report.totals.gcash) : 'No recorded rows; zero not verified'}</p>
         {intake.notes && <p>Declaration note: {intake.notes}</p>}
-        {recording && !disabled && <button type="button" style={button} onClick={()=>{setHanded(String(intake.cash));setBy('Myra');setAt(new Date(new Date(intake.submitted_at).getTime()+8*3600000).toISOString().slice(0,16).replace(/^\\d{4}-\\d{2}-\\d{2}/,date));setNotes('Review of Myra declaration '+intake.id+' (revision '+intake.revision+')')}}>Use declared cash for owner verification</button>}
+        {recording && !disabled && intake.handover_at && <button type="button" style={button} onClick={()=>{setHanded(String(intake.cash));setBy('Myra');setAt(new Date(new Date(intake.handover_at).getTime()+8*3600000).toISOString().slice(0,16).replace(/^\\d{4}-\\d{2}-\\d{2}/,date));setNotes('Review of Myra declaration '+intake.id+' (revision '+intake.revision+')')}}>Use declared cash for owner verification</button>}
       </>}
     </div>
     <p style={{ fontSize:13 }}>System Expected Cash: <strong>{peso(expected)}</strong>{latest && !recording && ' (saved at handover)'}</p>
