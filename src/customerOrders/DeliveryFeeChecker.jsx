@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {requestDeliveryFee} from './deliveryFeeChecker.mjs'
+import {deliveryDestinationMapUrl,requestDeliveryFee} from './deliveryFeeChecker.mjs'
 
 const pesos = new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP',maximumFractionDigits:0})
 const searchDelay = 650
@@ -85,6 +85,7 @@ export default function DeliveryFeeChecker({client,serviceUrl,publishableKey,req
 
   const activeSearch = !destination && search?.term === term ? search : null
   const matches = activeSearch?.matches || []
+  const mapUrl = deliveryDestinationMapUrl(destination)
   return <section className="staff-panel staff-fee-checker" aria-labelledby="staff-fee-heading">
     <div className="staff-fee-heading">
       <div><h2 id="staff-fee-heading">Delivery Fee Checker</h2>
@@ -128,6 +129,7 @@ export default function DeliveryFeeChecker({client,serviceUrl,publishableKey,req
         <button type="button" disabled={calculating} onClick={() => void calculate()}>
           {calculating ? 'Calculating…' : 'Calculate Fee'}
         </button>
+        {mapUrl && <a className="staff-fee-map-link" href={mapUrl} target="_blank" rel="noopener noreferrer">View on Map</a>}
       </div>}
       {message && <p role="alert" className="staff-error">{message}</p>}
       {quote && <p role="status" className="staff-fee-quote"><strong>{pesos.format(quote.fee)}</strong> delivery fee · {quote.km} km by road</p>}
