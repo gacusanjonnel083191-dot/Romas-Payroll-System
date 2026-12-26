@@ -36,6 +36,19 @@ export default function CashHandover({ date, report, rows, supabase, onSaved, on
   const declaration = recording ? handed : latest.cash_handed_over
   const preview = validCashAmount(declaration) ? cashVariances(expected, declaration, validCashAmount(counted) ? counted : null) : null
 
+  const cashEvidence = canReconcile(report) && !report.pendingPosReceipts.length && report.receipts.some(row=>row.bucket==='cash')
+  const expenseEvidence = report.approvedExpenses > 0
+  const gcashEvidence = report.receipts.some(row=>row.bucket==='gcash')
+  const cents = value => Math.round(Number(value) * 100)
+  const selectedHandover = latest?.event_type === 'count' ? rows.find(row=>row.id===latest.previous_id) : latest
+  const countTally = latest?.owner_physical_count != null && selectedHandover?.notes?.includes('declaration '+intake?.id+' (') &&
+    cents(latest.owner_physical_count) === cents(intake?.cash) && cents(latest.cash_handed_over) === cents(intake?.cash)
+  const tally = intakeError ? 'Declaration unavailable' : !intake ? 'Not submitted' :
+    !cashEvidence || !expenseEvidence || !gcashEvidence ? 'Incomplete records' :
+    cents(intake.cash)!==cents(report.netRecordedCash) || cents(intake.expenses)!==cents(report.approvedExpenses) ||
+    cents(intake.gcash)!==cents(report.totals.gcash) || (latest?.owner_physical_count != null && !countTally) ? 'Needs review' :
+    countTally ? 'Matched and owner counted' : 'Matches system, owner count pending'
+
   async function save() {
     if (lock.current || disabled || !validCashAmount(declaration) || (!recording && !validCashAmount(counted)) || (counted !== '' && !validCashAmount(counted))) return
     if (recording && (!canReconcile(report) || !by.trim() || !at || (editing && !notes.trim()))) return
@@ -67,11 +80,12 @@ export default function CashHandover({ date, report, rows, supabase, onSaved, on
     <div style={{background:'#f8f9fb',padding:10}}>
       <strong>Myra’s daily declaration</strong>{' '}
       <button type="button" onClick={()=>setIntakeRefresh(value=>value+1)}>Refresh declaration</button>
+      <p role="status"><strong>{tally}</strong></p>
       {intakeError ? <p role="alert">Declaration source unavailable.</p> : !intake ? <p>No declaration loaded for this date.</p> : <>
         <p>Submitted {time(intake.submitted_at)} · Revision {intake.revision}. {latest?.owner_physical_count != null ? 'An owner physical count exists for this date.' : 'Owner physical count pending.'}</p>
         <p>Cash declared {peso(intake.cash)} · Expense total declared {peso(intake.expenses)} · GCash customer receipts declared {peso(intake.gcash)}</p>
         <p>Recorded net cash {peso(report.netRecordedCash)} · Approved expenses {peso(report.approvedExpenses)} · GCash receipts recorded {peso(report.totals.gcash)}</p>
-        <p>Differences (declared less recorded): Cash {canReconcile(report) && !report.pendingPosReceipts.length && report.receipts.some(row=>row.bucket==='cash') ? peso(intake.cash-report.netRecordedCash) : 'Incomplete source'} · Expense {report.approvedExpenses > 0 ? peso(intake.expenses-report.approvedExpenses) : 'No approved source rows'} · GCash {report.receipts.some(row=>row.bucket==='gcash') ? peso(intake.gcash-report.totals.gcash) : 'No recorded source rows'}</p>
+        <p>Differences (declared less recorded): Cash {cashEvidence ? peso(intake.cash-report.netRecordedCash) : 'Incomplete source'} · Expense {expenseEvidence ? peso(intake.expenses-report.approvedExpenses) : 'No approved source rows'} · GCash {gcashEvidence ? peso(intake.gcash-report.totals.gcash) : 'No recorded source rows'}</p>
         {intake.notes && <p>Declaration note: {intake.notes}</p>}
         {recording && !disabled && <button type="button" style={button} onClick={()=>{setHanded(String(intake.cash));setBy('Myra');setAt(new Date(new Date(intake.submitted_at).getTime()+8*3600000).toISOString().slice(0,16).replace(/^\\d{4}-\\d{2}-\\d{2}/,date));setNotes('Review of Myra declaration '+intake.id+' (revision '+intake.revision+')')}}>Use declared cash for owner verification</button>}
       </>}
