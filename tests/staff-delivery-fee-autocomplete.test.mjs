@@ -2,6 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {JSDOM} from 'jsdom'
 import {createServer} from 'vite'
+import {deliveryDestinationMapUrl} from '../src/customerOrders/deliveryFeeChecker.mjs'
+
+test('map link rejects invalid coordinates and only sends the selected pin', () => {
+  for (const destination of [null,{}, {latitude:91,longitude:0}, {latitude:0,longitude:181}, {latitude:'16',longitude:120}, {latitude:0,longitude:NaN}]) {
+    assert.equal(deliveryDestinationMapUrl(destination),null)
+  }
+  assert.equal(deliveryDestinationMapUrl({latitude:0,longitude:0,label:'Not sent'}), 'https://www.google.com/maps/search/?api=1&query=0%2C0')
+})
 
 test('automatically shows only current address matches, then calculates the selected route', async () => {
   const dom = new JSDOM('<main class="customer-order-module"></main>',{url:'http://localhost/'})
@@ -24,6 +32,7 @@ test('automatically shows only current address matches, then calculates the sele
     }
     render(createElement(Checker,{request}),{container:document.querySelector('main')})
     fireEvent.click(screen.getByRole('button',{name:'Check Delivery Fee'}))
+    assert.equal(screen.queryByRole('link',{name:'View on Map'}),null)
     const input = screen.getByLabelText('Delivery address')
     for (const value of ['Bo','Bon','Bonu','Bonuan']) fireEvent.change(input,{target:{value}})
     assert.equal(calls.length,0,'rapid typing should not send one request per character')
@@ -38,12 +47,17 @@ test('automatically shows only current address matches, then calculates the sele
     fireEvent.keyDown(input,{key:'ArrowDown'})
     assert.equal(document.activeElement,match)
     fireEvent.click(match)
+    const map = screen.getByRole('link',{name:'View on Map'})
+    assert.equal(map.getAttribute('href'),'https://www.google.com/maps/search/?api=1&query=16.029%2C120.335')
+    assert.equal(map.getAttribute('target'),'_blank')
+    assert.equal(map.getAttribute('rel'),'noopener noreferrer')
     assert.deepEqual(calls.map(call=>call.action),['search','search'])
     fireEvent.click(screen.getByRole('button',{name:'Calculate Fee'}))
     const result = await screen.findByRole('status')
     assert.match(result.textContent,/₱110 delivery fee · 5.2 km by road/)
     assert.deepEqual(calls[2].payload,{latitude:16.029,longitude:120.335})
     fireEvent.change(input,{target:{value:'Ma'}})
+    assert.equal(screen.queryByRole('link',{name:'View on Map'}),null)
     assert.equal(screen.queryByText(/₱110/),null)
     assert.equal(screen.queryByRole('button',{name:'Calculate Fee'}),null)
     fireEvent.change(input,{target:{value:'Malued'}})

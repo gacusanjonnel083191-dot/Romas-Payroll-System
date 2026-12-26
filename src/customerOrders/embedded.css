@@ -111,6 +111,13 @@
 .customer-order-module .staff-fee-matches button { background: white; color: #461414; border-color: #d6aa61; text-align: left; overflow-wrap: anywhere; }
 .customer-order-module .staff-fee-matches button:hover { background: #ffe8a8; }
 .customer-order-module .staff-fee-selection { margin-top: 12px; overflow-wrap: anywhere; }
+.customer-order-module .staff-fee-map-link {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+  box-sizing: border-box; padding: 0 12px; border: 1px solid #d6aa61; border-radius: 9px;
+  background: white; color: #461414; font-weight: 700; text-decoration: none;
+}
+.customer-order-module .staff-fee-map-link:hover { background: #ffe8a8; text-decoration: underline; }
+.customer-order-module .staff-fee-map-link:focus-visible { outline: 2px solid #461414; outline-offset: 2px; }
 .customer-order-module .staff-fee-quote { border: 1px solid #93ad82; border-radius: 9px; background: #eff8e9; color: #23461d; padding: 10px 12px; }
 .customer-order-module .staff-fee-quote strong { font-size: 22px; }
 
