@@ -52,6 +52,7 @@ import { isSagsTransferSchemaMissing, sagsTransfersAsForecastDeliveries } from '
 import InvoicePaymentSources from './InvoicePaymentSources.jsx'
 import SourceBreakdown from './SourceBreakdown.jsx'
 import OwnerDailyReceipts from './OwnerDailyReceipts.jsx'
+import DailyHandoverEntry from './DailyHandoverEntry.jsx'
 import ExpenseLedger from './ExpenseLedger.jsx'
 import { fetchResellerReceivables, summarizeResellerReceivables } from './resellerReceivables.js'
 import { buildFoundationReceivables } from './foundationReceivables.js'
@@ -45433,6 +45434,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  {/* FINANCIAL DASHBOARD */}
  {salesView==='dashboard' && (
  <div>
+ {activeTab==='sales' && adminRole==='hr' && <DailyHandoverEntry supabase={supabase} today={today} />}
  {activeTab==='sales' && adminRole==='owner' && <OwnerDailyReceipts supabase={supabase} today={today} adminRole={adminRole} onOpenExpenses={()=>setSalesView('expenses')} onOpenInvoice={openSourceInvoice} />}
  {/* SUSPICIOUS ALERTS PANEL */}
  {suspiciousAlerts.filter(a=>!a.is_read).length > 0 && (
