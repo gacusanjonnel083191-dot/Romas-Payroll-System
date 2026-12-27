@@ -24,10 +24,9 @@ export function seasonalBoxFor(value) {
   const name = typeof value === 'string' ? value : value?.variant_name || value?.product_name || value?.name
   return SEASONAL_BOXES.find(box => [box.name, box.printLabel, ...box.aliases].some(label => key(label) === key(name))) || null
 }
-// Existing Christmas records still use their own identities and production recipes.
+// Use the active invoice catalog; Christmas and New Year boxes share this rule.
 export function isNewManualInvoiceVariant(value) {
-  const box = seasonalBoxFor(value)
-  return !box || box.code === NEW_YEAR_20_BOX.code
+  return Boolean(value) && value.is_active !== false
 }
 export function assertWholeSeasonalBoxes(items = [], quantityField = 'quantity') {
   for (const item of items) {

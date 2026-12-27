@@ -26,10 +26,17 @@ test('public catalog and checkout agree on 20 donuts and ₱270 per box without 
   }
 })
 
-test('New Year box is invoiceable; Christmas is removed from new choices, not from existing invoice handling',()=>{
+test('All current Christmas and New Year boxes can be invoiced with their original forecasts',()=>{
   const row={variant_name:NEW_YEAR_20_BOX.name,quantity:2}
   const christmas={variant_name:CHRISTMAS_20_BOX.name,quantity:1}
-  for(const box of SEASONAL_BOXES.filter(b=>b.code!==id)) assert.equal(isNewManualInvoiceVariant(box),false)
+  for (const box of SEASONAL_BOXES) {
+    const item={variant_name:box.name,quantity:2}
+    assert(isNewManualInvoiceVariant({...box,is_active:true}))
+    assert(!isNewManualInvoiceVariant({...box,is_active:false}))
+    assert(isNewManualInvoiceVariant(item))
+    assert.equal(physicalDonutQuantity(item),box.pieces*2)
+    assert.equal(expandSeasonalProductionItems([item]).reduce((sum,line)=>sum+line.quantity,0),box.pieces*2)
+  }
   assert(isNewManualInvoiceVariant(row))
   assert(isNewManualInvoiceVariant({name:'Glazed Circlets'}))
   assert.equal(physicalDonutQuantity(row),40)
