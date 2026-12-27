@@ -8063,6 +8063,9 @@ export default function App() {
  const [invoiceLoadError, setInvoiceLoadError] = useState('')
  const [invoiceDayFilter, setInvoiceDayFilter] = useState(today)
  const [markingDelivered, setMarkingDelivered] = useState({})
+ const [manualInvoicePayment, setManualInvoicePayment] = useState(null)
+ const [manualInvoicePaymentSaving, setManualInvoicePaymentSaving] = useState(false)
+ const manualInvoicePaymentSavingRef = useRef(false)
  const [confirmingInvoiceCrates, setConfirmingInvoiceCrates] = useState({})
  const [showPaymentFormMap, setShowPaymentFormMap] = useState({})
  const [paymentNotes, setPaymentNotes] = useState({})
@@ -14402,8 +14405,9 @@ const outstanding = related
  const { data: todayInvs } = await supabase.from('delivery_invoices')
 .select('id, invoice_number, reseller_name, status').eq('delivery_date', today)
  if (!todayInvs) return
-for (const inv of todayInvs.filter(i => !['delivered','paid','cancelled','voided'].includes(String(i.status || '').toLowerCase()))) {
- await supabase.from('delivery_invoices').update({ status:'delivered' }).eq('id', inv.id)
+for (const inv of todayInvs.filter(i => i.status === 'unpaid')) {
+ const { data: updated } = await supabase.from('delivery_invoices').update({ status:'delivered' }).eq('id', inv.id).eq('status','unpaid').select('id').maybeSingle()
+ if (!updated) continue
  await logAudit('AUTO-DELIVERED', 'System', inv.reseller_name, inv.invoice_number + ' auto-marked delivered')
  }
  } catch(e) { console.warn('autoMarkTodayDelivered:', e) }
@@ -17006,6 +17010,53 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
  invoicePaymentRequestIdsRef.current.delete(invoice.id)
  return data
  }
+ function openManualInvoicePayment(inv) {
+  if (manualInvoicePaymentSavingRef.current) return
+  setManualInvoicePayment({invoiceId:inv.id, amount:'', day:getPHDateTimeParts().date, method:'', reference:'', error:''})
+ }
+
+ async function saveManualInvoicePayment(event, inv) {
+  event.preventDefault()
+  const draft = manualInvoicePayment
+  if (manualInvoicePaymentSavingRef.current || draft?.invoiceId !== inv?.id) return
+  const setError = (error) => setManualInvoicePayment(value => value?.invoiceId === inv.id ? {...value,error} : value)
+  if (!adminAuthUser?.id || isInvoiceExcludedFromProductionForecast(inv) || getPendingInvoiceDeletionRequest(inv.id)) {
+   setError('This invoice is unavailable for payment. Refresh and check its status.'); return
+  }
+  const amountText = String(draft.amount).trim()
+  const amount = Number(amountText)
+  const balance = moneyRound(Number(inv.total_amount || 0) - Number(inv.paid_amount || 0))
+  if (!/^\d+(?:\.\d{1,2})?$/.test(amountText) || !Number.isFinite(amount) || amount <= 0 || amount > balance) {
+   setError('Enter the amount actually received, up to ' + php(Math.max(0,balance)) + '.'); return
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.day) || draft.day > getPHDateTimeParts().date) {
+   setError('Enter the date the payment was received. It cannot be in the future.'); return
+  }
+  if (!['Cash','GCash','Bank Transfer'].includes(draft.method)) {
+   setError('Select how the customer paid.'); return
+  }
+  manualInvoicePaymentSavingRef.current = true
+  setManualInvoicePaymentSaving(true)
+  setError('')
+  let payment
+  try {
+   payment = await postResellerInvoicePayment(inv, amount, draft.day, draft.method, draft.reference.trim() ? 'Reference: '+draft.reference.trim() : '')
+  } catch (error) {
+   setError(error?.message || 'Payment not confirmed. Check the existing balance before retrying.')
+   return
+  } finally {
+   manualInvoicePaymentSavingRef.current = false
+   setManualInvoicePaymentSaving(false)
+  }
+  const outstanding = Math.max(0,moneyRound(Number(inv.total_amount || 0)-Number(payment.paid_amount || 0)))
+  setDeliveryInvoices(rows => rows.map(row => row.id === inv.id ? {...row,paid_amount:payment.paid_amount,status:payment.status} : row))
+  setManualInvoicePayment(null)
+  showToast(outstanding ? 'Payment recorded. Remaining balance: '+php(outstanding) : 'Payment recorded in full.')
+  void loadDeliveryInvoices({readOnly:true})
+  void loadOnlinePayments()
+  refreshFoundationAfterDataChange('invoice-payment-recorded')
+ }
+
  async function recordPayment(invoice) {
  const amt = Number(paymentAmount[invoice.id] || 0)
  const pdate = paymentDate[invoice.id] || today
@@ -17996,8 +18047,9 @@ function buildPayslipDocxTable(pay, payrollStart, payrollEnd, idx = 0) {
  setMarkingDelivered(p=>({...p,[inv.id]:false}))
  return
  }
- const { error } = await supabase.from('delivery_invoices').update({ status:'delivered', delivered_at:new Date().toISOString() }).eq('id', inv.id)
- if (error) { showToast((shouldConfirmCrates ? 'Crates were recorded, but the invoice status failed: ' : 'Failed: ') + error.message,'red'); setMarkingDelivered(p=>({...p,[inv.id]:false})); return }
+ const deliveryPatch = {delivered_at:new Date().toISOString(), ...(inv.status === 'unpaid' ? {status:'delivered'} : {})}
+ const { data: updated, error } = await supabase.from('delivery_invoices').update(deliveryPatch).eq('id', inv.id).eq('status', inv.status).is('delivered_at',null).select('id').maybeSingle()
+ if (error || !updated) { showToast((shouldConfirmCrates ? 'Crates were recorded, but invoice delivery wasn’t confirmed: ' : 'Delivery not confirmed: ') + (error?.message || 'Invoice changed. Refresh and try again.'),'red'); setMarkingDelivered(p=>({...p,[inv.id]:false})); void loadDeliveryInvoices({readOnly:true}); return }
  await logAudit('INVOICE DELIVERED', adminRole, inv.reseller_name, `${inv.invoice_number} marked as delivered`)
  showToast(` ${inv.invoice_number} marked as delivered!`)
  setMarkingDelivered(p=>({...p,[inv.id]:false}))
@@ -47342,11 +47394,16 @@ if(source==='online') return renderOnlineInvoiceCard(inv)
 const balance = getInvoiceBalance(inv)
 const displayStatus = getInvoicePaymentStatus(inv)
 const deletionRequest = getPendingInvoiceDeletionRequest(inv.id)
+const paymentOpen = manualInvoicePayment?.invoiceId === inv.id
+const paymentBalance = Math.max(0,moneyRound(Number(inv.total_amount || 0)-Number(inv.paid_amount || 0)))
+const canRecordCardPayment = !!adminAuthUser?.id && !deletionRequest && !isInvoiceExcludedFromProductionForecast(inv) && paymentBalance > 0
+const canMarkCardDelivered = !inv.delivered_at && !deletionRequest && !isInvoiceExcludedFromProductionForecast(inv)
+ && (inv.status === 'unpaid' || ['partial','paid'].includes(inv.status))
 const credit = inv?.reseller_id ? getResellerCreditBlockInfo(inv.reseller_id) : { blocked:false, message:'' }
  const isOverdue = displayStatus!=='paid' && balance > 0 && inv.due_date < today
  const statusColor = credit.blocked?'#ca1b1b':displayStatus==='paid'?'#2d8a4e':isOverdue?'#ca1b1b':'#f57c00'
  return (
- <div key={inv.id} className={`romas-record-card${showDriverReturnForm?.id===inv.id?' romas-record-card--expanded':''}`} style={{...cardS, border:`2px solid ${credit.blocked?'#ca1b1b':statusColor+'44'}`, animation:credit.blocked?'creditRiskFlash 1.15s infinite':'none' }}>
+ <div key={inv.id} className={`romas-record-card${showDriverReturnForm?.id===inv.id || paymentOpen ? ' romas-record-card--expanded' : ''}`} style={{...cardS, border:`2px solid ${credit.blocked?'#ca1b1b':statusColor+'44'}`, animation:credit.blocked?'creditRiskFlash 1.15s infinite':'none' }}>
  <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', flexWrap:'wrap', gap:'8px', marginBottom:'8px' }}>
  <div>
  <p style={{ fontWeight:'bold', fontSize:'14px', color:'#333', margin:'0 0 2px' }}>{inv.invoice_number}</p>
@@ -47356,7 +47413,7 @@ const credit = inv?.reseller_id ? getResellerCreditBlockInfo(inv.reseller_id) : 
  <div style={{ textAlign:'right' }}>
  <p style={{ fontWeight:'bold', fontSize:'18px', color:'#333', margin:'0 0 2px' }}>{php(inv.total_amount)}</p>
  <Badge label={isOverdue?' OVERDUE':displayStatus.toUpperCase()} color={displayStatus==='paid'?'green':displayStatus==='partial'?'yellow':isOverdue?'red':'yellow'} />
- {balance > 0 && displayStatus==='partial' && <p style={{ color:'#f57c00', fontSize:'11px', margin:'4px 0 0' }}>Balance: {php(balance)}</p>}
+ {Number(inv.paid_amount || 0) > 0 && <p style={{ color:'#555', fontSize:'11px', margin:'4px 0 0' }}>Paid: {php(inv.paid_amount)} · Balance: {php(paymentBalance)}</p>}
  </div>
  </div>
  {credit.blocked && (
@@ -47379,8 +47436,9 @@ const credit = inv?.reseller_id ? getResellerCreditBlockInfo(inv.reseller_id) : 
  <button style={{...btnBlack, background:'#4a90d9', width:'auto', padding:'6px 12px', marginTop:0, fontSize:'11px' }} onClick={()=>printDeliveryInvoice(inv)}> PRINT</button>
  <button style={{...btnYellow, background:'#f5a623', width:'auto', padding:'6px 12px', marginTop:0, fontSize:'11px' }} onClick={()=>startInvoiceAdjustment(inv)}> ADJUST</button>
  <button style={{...btnBlack, background:'#1a1a2e', width:'auto', padding:'6px 12px', marginTop:0, fontSize:'11px' }} onClick={()=>viewDeliveryInvoice(inv)}> VIEW</button>
- {inv.status==='unpaid' && (
- <button style={{...btnGreen, width:'auto', padding:'6px 12px', marginTop:0, fontSize:'11px', background:'#4a90d9' }} onClick={()=>markAsDelivered(inv)} disabled={markingDelivered[inv.id]}> {markingDelivered[inv.id]?'Saving...':'MARK DELIVERED'}</button>
+ {canRecordCardPayment && <button type="button" style={{...btnGreen, width:'auto', padding:'6px 12px', marginTop:0, fontSize:'11px'}} onClick={()=>openManualInvoicePayment(inv)} disabled={manualInvoicePaymentSaving}>RECORD PAYMENT</button>}
+ {canMarkCardDelivered && (
+ <button style={{...btnGreen, width:'auto', padding:'6px 12px', marginTop:0, fontSize:'11px', background:'#4a90d9' }} onClick={()=>{ if (inv.status === 'unpaid' || window.confirm('Confirm this invoice has actually been delivered?')) void markAsDelivered(inv) }} disabled={markingDelivered[inv.id] || (paymentOpen && manualInvoicePaymentSaving)}> {markingDelivered[inv.id]?'Saving...':'MARK DELIVERED'}</button>
  )}
  {inv.reseller_id && Number(inv.crates_used || 0) > 0 && String(inv.container_type || 'Crates').toLowerCase() === 'crates' && ['delivered','partial','paid'].includes(String(inv.status || '').toLowerCase()) && (
  <button type="button" style={{...btnGreen, width:'auto', padding:'6px 12px', marginTop:0, fontSize:'11px' }} onClick={()=>confirmInvoiceCrateDispatch(inv)} disabled={!!confirmingInvoiceCrates[inv.id]}>{confirmingInvoiceCrates[inv.id]?'SYNCING CRATES...':'CONFIRM CRATES DISPATCHED'}</button>
@@ -47398,6 +47456,24 @@ const credit = inv?.reseller_id ? getResellerCreditBlockInfo(inv.reseller_id) : 
 <button title={deletionRequest?'Waiting for owner approval':'Request owner approval before deletion'} style={{ background:deletionRequest?'#fff8e1':'#fff5f5', color:deletionRequest?'#b45309':'#ca1b1b', border:`1px solid ${deletionRequest?'#f5a623':'#ca1b1b'}`, borderRadius:'8px', padding:'6px 12px', cursor:deletionRequest?'not-allowed':'pointer', opacity:deletionRequest?0.75:1, fontWeight:'bold', fontSize:'11px' }} disabled={!!deletionRequest} onClick={()=>beginInvoiceDeletionRequest(inv)}>{deletionRequest?'DELETION PENDING':'REQUEST DELETION'}</button>
 )}
  </div>
+ {paymentOpen && canRecordCardPayment && <form onSubmit={event=>saveManualInvoicePayment(event,inv)} style={{background:'#f2faf5',border:'1px solid #b9dbca',borderRadius:'10px',padding:'12px',marginTop:'10px'}}>
+  <p style={{fontWeight:800,margin:'0 0 5px'}}>Record payment · {inv.invoice_number}</p>
+  <p style={{fontSize:'12px',margin:'0 0 8px'}}>Balance: <strong>{php(paymentBalance)}</strong>. Recording payment does not mark this invoice delivered.</p>
+  <fieldset disabled={manualInvoicePaymentSaving} style={{border:0,padding:0,margin:0,minWidth:0}}>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:'8px'}}>
+    <label>Amount received <input style={inputStyle} required type="number" inputMode="decimal" min="0.01" max={paymentBalance} step="0.01" value={manualInvoicePayment.amount} onChange={e=>setManualInvoicePayment({...manualInvoicePayment,amount:e.target.value,error:''})} /></label>
+    <label>Payment date <input style={inputStyle} required type="date" max={getPHDateTimeParts().date} value={manualInvoicePayment.day} onChange={e=>setManualInvoicePayment({...manualInvoicePayment,day:e.target.value,error:''})} /></label>
+    <label>Payment method <select style={inputStyle} required value={manualInvoicePayment.method} onChange={e=>setManualInvoicePayment({...manualInvoicePayment,method:e.target.value,error:''})}><option value="">Select method</option><option>Cash</option><option>GCash</option><option>Bank Transfer</option></select></label>
+    <label>Reference (optional) <input style={inputStyle} maxLength={120} value={manualInvoicePayment.reference} onChange={e=>setManualInvoicePayment({...manualInvoicePayment,reference:e.target.value})} /></label>
+   </div>
+   {manualInvoicePayment.error && <p role="alert" style={{color:'#a52222',fontSize:'12px'}}>{manualInvoicePayment.error}</p>}
+   <div style={{display:'flex',gap:'8px',flexWrap:'wrap'}}>
+    <button type="button" style={{...btnGray,width:'auto'}} onClick={()=>setManualInvoicePayment({...manualInvoicePayment,amount:paymentBalance.toFixed(2),error:''})}>USE FULL BALANCE</button>
+    <button type="submit" style={{...btnGreen,width:'auto'}}>{manualInvoicePaymentSaving?'SAVING…':'SAVE PAYMENT'}</button>
+    <button type="button" style={{...btnGray,width:'auto'}} onClick={()=>setManualInvoicePayment(null)}>CANCEL</button>
+   </div>
+  </fieldset>
+ </form>}
  {/* Info banner payment in Receivables */}
  {(inv.status==='delivered'||inv.status==='partial') && (
  <div style={{ background:'#e8f0fe', borderRadius:'8px', padding:'8px 12px', marginTop:'8px', display:'flex', alignItems:'center', gap:'8px' }}>
