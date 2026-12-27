@@ -46402,8 +46402,11 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
   existingForecastKeys.add(variantKey)
  })
 
+ const cinnamonRollsActive = (donutVariants || []).some(variant =>
+  forecastNameKey(variant?.name) === 'cinnamonrolls' && variant?.is_active === true && !variant?.isLocalFallback
+ )
  forecastRows = (forecastRows || [])
-  .filter(row => forecastNameKey(row.variant_name) !== 'cinnamonrolls')
+  .filter(row => cinnamonRollsActive || forecastNameKey(row.variant_name) !== 'cinnamonrolls')
   .map(row => {
    const cleanTotal = getForecastRowTotal(row)
    return {
