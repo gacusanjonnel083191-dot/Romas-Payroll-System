@@ -1,0 +1,7 @@
+.roma-management-popup{color:#271914;background:#fffcf3;border:1px solid #ad2823;border-top:6px solid #ad2823;border-radius:14px;width:min(540px,calc(100% - 28px));max-height:calc(100% - 32px);padding:20px;box-shadow:0 16px 55px #25100555;box-sizing:border-box}
+.roma-management-popup::backdrop{background:#2015148c}
+.roma-management-popup h2{font-size:1.2rem;margin:0 0 12px}
+.roma-management-popup p{font-size:.95rem;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.roma-management-popup-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:9px;margin-top:16px}
+.roma-management-popup-actions button{background:#fff;color:#60201b;border:1px solid #ad2823;border-radius:8px;padding:9px 12px;cursor:pointer;font-weight:700}
+.roma-management-popup-actions button:last-child{background:#8f241f;color:#fff}
