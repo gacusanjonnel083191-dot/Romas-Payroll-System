@@ -17,7 +17,7 @@ test('a monthly employee exempt from absence deductions keeps fixed salary on an
 test('birthday eligibility is read from employee records and unavailable eligibility blocks payroll', () => {
   assert.match(computation, /\.select\('id,birthday_pay_eligible'\)/)
   assert.match(computation, /birthdayEligibilityById\.size !== empList\.length/)
-  assert.match(computation, /birthdayEligibilityById\.get\(String\(emp\.id\)\) === true && emp\.date_of_birth/)
+  assert.match(computation, /calculateBirthdayPay\(\{\s*eligible:birthdayEligibilityById\.get\(String\(emp\.id\)\),\s*birthDate:emp\.date_of_birth/)
 })
 
 test('computation does not move payroll adjustment dates or write audit records before saving', () => {

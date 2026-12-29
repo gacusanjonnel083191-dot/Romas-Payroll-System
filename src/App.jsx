@@ -1,4 +1,5 @@
 import AnnouncementScheduler from './AnnouncementScheduler.jsx'
+import { calculateBirthdayPay } from './birthdayPayPolicy.js'
 import { validateOvertimeReasonFields, formatOvertimeReasonForStorage } from './overtimeReasonPolicy.js'
 import { calculateSpecialHolidayPay, isSpecialHolidayRestDay, specialHolidayOvertimeMultiplier } from './specialHolidayPayrollPolicy.js'
 import { comparePayrollSnapshots } from './payrollComparison.js'
@@ -31686,19 +31687,11 @@ async function computePayroll() {
   const basicPay = moneyRound(workedBasicPay + paidLeavePay)
   const regularPaidMinutes=(workedDays+paidLeaveDays)*8*60
 
-  // Birthday Pay: no work, no pay. If employee worked on birthday, add extra 100%.
-  let birthdayPay=0
-  if (birthdayEligibilityById.get(String(emp.id)) === true && emp.date_of_birth) {
-   const bdMMDD=emp.date_of_birth.slice(5)
-   const years=[payrollStart.slice(0,4), String(Number(payrollStart.slice(0,4))+1)]
-   for (const yr of years) {
-    const bdFull=`${yr}-${bdMMDD}`
-    if (bdFull>=payrollStart&&bdFull<=payrollEnd) {
-     const workedInfo=workDetailByDate[bdFull]
-     if (workedInfo) birthdayPay+=dailyRate
-    }
-   }
-  }
+  // Birthday pay is one daily basic rate, independent of attendance.
+  const birthdayPay = calculateBirthdayPay({
+   eligible:birthdayEligibilityById.get(String(emp.id)),
+   birthDate:emp.date_of_birth, hireDate:emp.hire_date, payrollStart, payrollEnd, dailyRate
+  })
 
   const approvedOvertimeByDate = {}
   ;(approvedOvertimeRequests || []).forEach(r => {
@@ -31808,7 +31801,7 @@ async function computePayroll() {
   const adjustmentBreakdown = buildPayrollAdjustmentSnapshot(adjs || [])
   const adjEarnings=sumAdjustmentCents(adjustmentBreakdown,'addition')/100
   const adjDeductions=sumAdjustmentCents(adjustmentBreakdown,'deduction')/100
-  const hasPayForCutoff = moneyRound(basicPay + paidLeavePay + overtimePay + nightDiffPay + holidayPay + adjEarnings) > 0
+  const hasPayForCutoff = moneyRound(basicPay + paidLeavePay + birthdayPay + overtimePay + nightDiffPay + holidayPay + adjEarnings) > 0
   const sssDeduction=hasPayForCutoff&&emp.has_sss&&isFirstCutoff?375:0
   const pagibigDeduction=hasPayForCutoff&&emp.has_pagibig&&!isFirstCutoff?200:0
   const philhealthDeduction=hasPayForCutoff&&emp.has_philhealth&&!isFirstCutoff?250:0
@@ -40628,7 +40621,7 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  <h2 style={h2s}>Payroll Computation</h2>
  {payrollSummary?.cashAdvanceNotice && <p role="alert" style={{color:"#a51d27"}}>{payrollSummary.cashAdvanceNotice}</p>}
  <div style={{ background:'#fff8dc', border:'1px solid #f5c518', borderRadius:'10px', padding:'12px', marginBottom:'15px', fontSize:'13px', color:'#666' }}>
- <strong style={{ color:'#ca1b1b' }}>Rules:</strong> Cutoffs: 26th–10th next month and 11th–25th same month. Daily-rate basic pay = completed workdays × daily rate. Birthday pay = no work, no pay. OT is paid only when approved. UT is automatically deducted from valid attendance whenever paid work is below 8 hours. Night differential excludes break time inside 10PM-6AM. Workflow: Compute Draft → Send Payslips for Review → Release Payroll.
+ <strong style={{ color:'#ca1b1b' }}>Rules:</strong> Cutoffs: 26th–10th next month and 11th–25th same month. Daily-rate basic pay = completed workdays × daily rate. Birthday pay = one day of basic pay for eligible employees, even if they do not work on their birthday. OT is paid only when approved. UT is automatically deducted from valid attendance whenever paid work is below 8 hours. Night differential excludes break time inside 10PM-6AM. Workflow: Compute Draft → Send Payslips for Review → Release Payroll.
  </div>
  <div style={{ display:'flex', gap:'10px', flexWrap:'wrap', marginBottom:'10px', alignItems:'flex-end' }}>
  <input type="month" value={payrollMonth} onChange={e=>setPayrollMonth(e.target.value)} style={{...inputStyle, width:'auto', marginBottom:0 }} />
