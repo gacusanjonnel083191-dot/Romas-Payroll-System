@@ -1,3 +1,6 @@
+import AnnouncementScheduler from './AnnouncementScheduler.jsx'
+
+const PUBLIC_ANNOUNCEMENT_SCHEDULER_ENABLED = import.meta.env.VITE_ENABLE_PUBLIC_ANNOUNCEMENT_SCHEDULER === 'true'
 import { validateOvertimeReasonFields, formatOvertimeReasonForStorage } from './overtimeReasonPolicy.js'
 import { calculateSpecialHolidayPay, isSpecialHolidayRestDay, specialHolidayOvertimeMultiplier } from './specialHolidayPayrollPolicy.js'
 import { comparePayrollSnapshots } from './payrollComparison.js'
@@ -41634,7 +41637,11 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  <h3 style={{ color:'#ca1b1b', margin:'0 0 10px', fontSize:'14px' }}>Post New Announcement</h3>
  <input placeholder="Title" value={newAnnouncementTitle} onChange={e=>setNewAnnouncementTitle(e.target.value)} style={inputStyle} />
  <textarea placeholder="Announcement content..." value={newAnnouncementContent} onChange={e=>setNewAnnouncementContent(e.target.value)} style={{...inputStyle, minHeight:'80px', resize:'vertical' }} />
- <button style={btnGreen} onClick={addAnnouncement}> POST ANNOUNCEMENT</button>
+ {PUBLIC_ANNOUNCEMENT_SCHEDULER_ENABLED && <p style={{fontSize:'12px',color:'#555'}}>This feed can be read without signing in. Do not include private staff information.</p>}
+ <button style={btnGreen} onClick={addAnnouncement}>{PUBLIC_ANNOUNCEMENT_SCHEDULER_ENABLED ? 'Post now' : 'POST ANNOUNCEMENT'}</button>
+ {PUBLIC_ANNOUNCEMENT_SCHEDULER_ENABLED && adminRole==='owner' && <AnnouncementScheduler client={supabase} title={newAnnouncementTitle}
+  content={newAnnouncementContent} onScheduled={()=>{setNewAnnouncementTitle('');setNewAnnouncementContent('')}}
+  notify={showToast} buttonStyle={btnYellow} inputStyle={inputStyle} />}
  </div>
  {announcements.length===0 && <p style={{ color:'#888' }}>No announcements yet.</p>}
  {announcements.map(ann=>(
