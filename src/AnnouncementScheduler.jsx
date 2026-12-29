@@ -22,7 +22,7 @@ export default function AnnouncementScheduler({ client, title, content, onSchedu
   if (cleanTitle.length>200 || cleanContent.length>10000) return notify('Use up to 200 characters for the title and 10,000 for the message.','red')
   if (!instant || Date.parse(instant)<=Date.now()) return notify('Choose a future date and time.','red')
   const label=postingTime.format(new Date(instant))
-  if (!window.confirm('Schedule this announcement for '+label+' Philippine time? It will publish to the existing public feed.')) return
+  if (!window.confirm('Schedule this announcement for '+label+' Philippine time? It will be visible to signed-in employees.')) return
   setBusy(true)
   try {
    const { data,error }=await client.rpc('owner_schedule_announcement',{p_title:cleanTitle,p_content:cleanContent,p_scheduled_for:instant})

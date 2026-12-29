@@ -1,6 +1,4 @@
 import AnnouncementScheduler from './AnnouncementScheduler.jsx'
-
-const PUBLIC_ANNOUNCEMENT_SCHEDULER_ENABLED = import.meta.env.VITE_ENABLE_PUBLIC_ANNOUNCEMENT_SCHEDULER === 'true'
 import { validateOvertimeReasonFields, formatOvertimeReasonForStorage } from './overtimeReasonPolicy.js'
 import { calculateSpecialHolidayPay, isSpecialHolidayRestDay, specialHolidayOvertimeMultiplier } from './specialHolidayPayrollPolicy.js'
 import { comparePayrollSnapshots } from './payrollComparison.js'
@@ -8538,6 +8536,7 @@ export default function App() {
  const [dtrHighlightContext, setDtrHighlightContext] = useState(null)
  const [dtrBreakTrace, setDtrBreakTrace] = useState(null)
  const [announcements, setAnnouncements] = useState([])
+ const [staffAnnouncementSchedulerReady, setStaffAnnouncementSchedulerReady] = useState(false)
  const [newAnnouncementTitle, setNewAnnouncementTitle] = useState('')
  const [newAnnouncementContent, setNewAnnouncementContent] = useState('')
  const [announcementViews, setAnnouncementViews] = useState([])
@@ -8861,7 +8860,7 @@ setRequestingInvoiceDeletion(null)
  loadTodayLog(activeEmployee); loadTodaySchedule(activeEmployee)
  loadMyPayslips(activeEmployee); loadMyCashAdvances(activeEmployee)
  loadMyAttendanceHistory(activeEmployee); loadMyLeaveBalance(activeEmployee); loadMedicalCertificateLock(activeEmployee)
- checkAnnouncements(activeEmployee); loadMyCharges(activeEmployee); loadMySops(activeEmployee)
+ loadMyCharges(activeEmployee); loadMySops(activeEmployee)
  }
 
  loadEmployeePortalData()
@@ -9570,20 +9569,39 @@ setInvoiceDeletionReviewNotes({})
  }
 
  // Announcements 
- async function checkAnnouncements(emp) {
- const { data:active } = await supabase.from('announcements').select('*').eq('is_active', true).order('created_at', { ascending:false }).limit(1)
- if (!active || active.length===0) return
- const ann = active[0]
- const { data:viewed } = await supabase.from('announcement_views').select('id').eq('announcement_id', ann.id).eq('employee_id', emp.id).maybeSingle()
- if (!viewed) { setPendingAnnouncement(ann); setShowAnnouncementPopup(true) }
- }
+ useEffect(() => {
+  if (!employee?.id || !employeeCashAdvanceSessionToken || adminMode) return undefined
+  let current = true
+  const check = async () => {
+   const { data,error } = await supabase.rpc('employee_portal_unread_announcement', {
+    p_session_token:employeeCashAdvanceSessionToken
+   })
+   if (!current || error) return
+   const notice = data?.[0] || null
+   setPendingAnnouncement(notice)
+   setShowAnnouncementPopup(Boolean(notice))
+  }
+  void check()
+  return () => { current = false }
+ }, [employee?.id,employeeCashAdvanceSessionToken,adminMode])
+
  async function markAnnouncementViewed(ann) {
- await supabase.from('announcement_views').insert({ announcement_id:ann.id, employee_id:employee.id, employee_name:employee.full_name })
- setShowAnnouncementPopup(false); setPendingAnnouncement(null)
+  if (!employeeCashAdvanceSessionToken) return
+  const { data,error } = await supabase.rpc('employee_portal_ack_announcement', {
+   p_session_token:employeeCashAdvanceSessionToken,p_announcement_id:ann.id
+  })
+  if (error) { showToast('Could not mark this as read. Please try again or sign in again.','red'); return }
+  setShowAnnouncementPopup(false); setPendingAnnouncement(null)
+  if (!data) return
  }
  async function loadAnnouncements() {
- const { data } = await supabase.from('announcements').select('*').order('created_at', { ascending:false })
- setAnnouncements(data || [])
+  const [{ data,error },ready] = await Promise.all([
+   supabase.from('announcements').select('*').order('created_at',{ascending:false}),
+   supabase.rpc('staff_announcement_scheduler_ready')
+  ])
+  setStaffAnnouncementSchedulerReady(!ready.error && ready.data === true)
+  if (error) { showToast('Could not load announcements.','red'); return }
+  setAnnouncements(data || [])
  }
  async function addAnnouncement() {
  if (!newAnnouncementTitle ||!newAnnouncementContent) { showToast('Please enter title and content.','red'); return }
@@ -38268,7 +38286,6 @@ setActiveTab('sales')
  loadMyAttendanceHistory(adminEmployee)
  loadMyLeaveBalance(adminEmployee)
  loadMedicalCertificateLock(adminEmployee, secureSessionToken)
- checkAnnouncements(adminEmployee)
  setCameFromAdmin(true)
  setAdminMode(false)
  }
@@ -41637,9 +41654,9 @@ const hasBadge = (section.key==='hr' && pendingLeaveCount>0) ||
  <h3 style={{ color:'#ca1b1b', margin:'0 0 10px', fontSize:'14px' }}>Post New Announcement</h3>
  <input placeholder="Title" value={newAnnouncementTitle} onChange={e=>setNewAnnouncementTitle(e.target.value)} style={inputStyle} />
  <textarea placeholder="Announcement content..." value={newAnnouncementContent} onChange={e=>setNewAnnouncementContent(e.target.value)} style={{...inputStyle, minHeight:'80px', resize:'vertical' }} />
- {PUBLIC_ANNOUNCEMENT_SCHEDULER_ENABLED && <p style={{fontSize:'12px',color:'#555'}}>This feed can be read without signing in. Do not include private staff information.</p>}
- <button style={btnGreen} onClick={addAnnouncement}>{PUBLIC_ANNOUNCEMENT_SCHEDULER_ENABLED ? 'Post now' : 'POST ANNOUNCEMENT'}</button>
- {PUBLIC_ANNOUNCEMENT_SCHEDULER_ENABLED && adminRole==='owner' && <AnnouncementScheduler client={supabase} title={newAnnouncementTitle}
+ {staffAnnouncementSchedulerReady && <p style={{fontSize:'12px',color:'#555'}}>Only signed-in staff can read these announcements.</p>}
+ <button style={btnGreen} onClick={addAnnouncement}>{staffAnnouncementSchedulerReady ? 'Post now' : 'POST ANNOUNCEMENT'}</button>
+ {staffAnnouncementSchedulerReady && adminRole==='owner' && <AnnouncementScheduler client={supabase} title={newAnnouncementTitle}
   content={newAnnouncementContent} onScheduled={()=>{setNewAnnouncementTitle('');setNewAnnouncementContent('')}}
   notify={showToast} buttonStyle={btnYellow} inputStyle={inputStyle} />}
  </div>
