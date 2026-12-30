@@ -3,6 +3,7 @@ import {isDuplicatePaymentReference, staffPaymentFailure} from './payment-errors
 import {isClosedFulfillmentDate, CHRISTMAS_CLOSURE_MESSAGE, isNewYearOrderCutoffReached, NEW_YEAR_ORDER_CUTOFF_MESSAGE} from './fulfillment-closure.mjs'
 import {orderPaymentMethods} from './handoff-payments.mjs'
 import {createClient} from 'npm:@supabase/supabase-js@2.105.4'
+import {isNewOrderProductAvailable, BITES_PAUSE_MESSAGE} from './product-availability.mjs'
 import {CHRISTMAS_PARTY_END, christmasPartyPrice, christmasPartyPriceChanged, isChristmasPartyItem} from './christmas-party-pricing.mjs'
 import catalog from './catalog.json' with {type:'json'}
 import {readLimitedBody} from './request-body.mjs'
@@ -273,6 +274,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     if (christmasPartyPriceChanged(body.items, priced.lines)) return reply(409, {ok:false, message:'Christmas box prices changed. Review the new total before sending your order again.'})
     if (isClosedFulfillmentDate(body.date)) return reply(422, {ok:false, message:CHRISTMAS_CLOSURE_MESSAGE})
     if (isSundayPreorderTooLate(body.date)) return reply(422, {ok:false, message:'Sunday pickup and delivery orders close Friday at 4:00 PM Philippine time. Please choose another date or message Roma’s Donuts about Sunday availability.'})
+    const hasPausedProduct = priced.lines.some(line => !isNewOrderProductAvailable(line.id))
     const newYearCutoffReached = isNewYearOrderCutoffReached(body.date)
     if (!newYearCutoffReached && !isOrderDateAllowed(body.date)) return reply(422, {ok:false, message:'Same-day orders are unavailable. Order by 5:00 PM Philippine time for next-day pickup or delivery, or choose a later date.'})
     const forwardedIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || ''
@@ -284,7 +286,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       return reply(429, {ok:false, message:'Too many order requests. Please call Roma’s Donuts if you need help.'})
     const accessHash = await sha256(accessToken as string)
     // A retry of an already-saved request must not reroute or replace its original quote.
-    if (fulfillmentType === 'delivery' || newYearCutoffReached) {
+    if (fulfillmentType === 'delivery' || newYearCutoffReached || hasPausedProduct) {
       const {data:existing,error:existingError} = await admin.from('customer_orders')
         .select('access_token_hash,order_code,fulfillment_type,subtotal,total,delivery_quoted_at')
         .eq('request_id',requestId).maybeSingle()
@@ -298,6 +300,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       }
     }
     if (newYearCutoffReached) return reply(422, {ok:false, message:NEW_YEAR_ORDER_CUTOFF_MESSAGE})
+    if (hasPausedProduct) return reply(422, {ok:false, message:BITES_PAUSE_MESSAGE})
     if (TURNSTILE_SECRET_KEY) {
       const hostname = (() => {try {return new URL(origin || '').hostname} catch {return ''}})()
       if (!await verifyTurnstileToken(body.turnstileToken, TURNSTILE_SECRET_KEY, hostname))
