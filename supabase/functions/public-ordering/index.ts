@@ -1,6 +1,6 @@
 import {orderEditEligibility} from './order-edit-policy.mjs'
 import {isDuplicatePaymentReference, staffPaymentFailure} from './payment-errors.mjs'
-import {isClosedFulfillmentDate, CHRISTMAS_CLOSURE_MESSAGE} from './fulfillment-closure.mjs'
+import {isClosedFulfillmentDate, CHRISTMAS_CLOSURE_MESSAGE, isNewYearOrderCutoffReached, NEW_YEAR_ORDER_CUTOFF_MESSAGE} from './fulfillment-closure.mjs'
 import {orderPaymentMethods} from './handoff-payments.mjs'
 import {createClient} from 'npm:@supabase/supabase-js@2.105.4'
 import {CHRISTMAS_PARTY_END, christmasPartyPrice, christmasPartyPriceChanged, isChristmasPartyItem} from './christmas-party-pricing.mjs'
@@ -273,7 +273,8 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     if (christmasPartyPriceChanged(body.items, priced.lines)) return reply(409, {ok:false, message:'Christmas box prices changed. Review the new total before sending your order again.'})
     if (isClosedFulfillmentDate(body.date)) return reply(422, {ok:false, message:CHRISTMAS_CLOSURE_MESSAGE})
     if (isSundayPreorderTooLate(body.date)) return reply(422, {ok:false, message:'Sunday pickup and delivery orders close Friday at 4:00 PM Philippine time. Please choose another date or message Roma’s Donuts about Sunday availability.'})
-    if (!isOrderDateAllowed(body.date)) return reply(422, {ok:false, message:'Same-day orders are unavailable. Order by 5:00 PM Philippine time for next-day pickup or delivery, or choose a later date.'})
+    const newYearCutoffReached = isNewYearOrderCutoffReached(body.date)
+    if (!newYearCutoffReached && !isOrderDateAllowed(body.date)) return reply(422, {ok:false, message:'Same-day orders are unavailable. Order by 5:00 PM Philippine time for next-day pickup or delivery, or choose a later date.'})
     const forwardedIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || ''
     const ipLimit = forwardedIp
       ? await consumeRateLimit(admin, rateSecret, 'submit-ip-hour', forwardedIp, 30, 3600) : 'allowed'
@@ -283,19 +284,20 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
       return reply(429, {ok:false, message:'Too many order requests. Please call Roma’s Donuts if you need help.'})
     const accessHash = await sha256(accessToken as string)
     // A retry of an already-saved request must not reroute or replace its original quote.
-    if (fulfillmentType === 'delivery') {
+    if (fulfillmentType === 'delivery' || newYearCutoffReached) {
       const {data:existing,error:existingError} = await admin.from('customer_orders')
         .select('access_token_hash,order_code,fulfillment_type,subtotal,total,delivery_quoted_at')
         .eq('request_id',requestId).maybeSingle()
       if (existingError) return reply(503,{ok:false,message:'Ordering is temporarily unavailable.'})
       if (existing) {
-        if (existing.access_token_hash !== accessHash || existing.fulfillment_type !== 'delivery')
+        if (existing.access_token_hash !== accessHash || existing.fulfillment_type !== fulfillmentType)
           return reply(409,{ok:false,message:'The order could not be saved. Please retry with the same request.'})
         return reply(200,{ok:true,orderCode:existing.order_code,subtotal:existing.subtotal,
-          total:existing.delivery_quoted_at ? existing.total : null,
-          deliveryFeePending:!existing.delivery_quoted_at,reused:true})
+          total:fulfillmentType === 'pickup' || existing.delivery_quoted_at ? existing.total : null,
+          deliveryFeePending:fulfillmentType === 'delivery' && !existing.delivery_quoted_at,reused:true})
       }
     }
+    if (newYearCutoffReached) return reply(422, {ok:false, message:NEW_YEAR_ORDER_CUTOFF_MESSAGE})
     if (TURNSTILE_SECRET_KEY) {
       const hostname = (() => {try {return new URL(origin || '').hostname} catch {return ''}})()
       if (!await verifyTurnstileToken(body.turnstileToken, TURNSTILE_SECRET_KEY, hostname))
@@ -345,6 +347,7 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
         p_latitude:latitude, p_longitude:longitude,
         p_origin_location:ONLINE_DELIVERY_ORIGIN, p_road_km:route.km, p_expected_fee:route.fee}
     }
+    if (isNewYearOrderCutoffReached(body.date)) return reply(422, {ok:false, message:NEW_YEAR_ORDER_CUTOFF_MESSAGE})
     const dateYear = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Manila', year:'numeric'}).format(new Date())
     const code = `RD-${dateYear}-${crypto.randomUUID().replaceAll('-', '').slice(0,12).toUpperCase()}`
     const {data, error} = await admin.rpc(
