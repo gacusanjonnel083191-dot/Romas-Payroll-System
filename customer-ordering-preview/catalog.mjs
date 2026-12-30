@@ -1,3 +1,4 @@
+import {isNewOrderProductAvailable} from '../supabase/functions/public-ordering/product-availability.mjs';
 import {christmasPartyPrice, isChristmasPartyItem} from '../supabase/functions/public-ordering/christmas-party-pricing.mjs';
 import {PRODUCT_IMAGES} from './product-images.mjs';
 const sprite = './assets/individual-price-list.png';
@@ -141,9 +142,9 @@ export const findProduct = id => PRODUCTS.find(product => product.id === id);
 // Group display cards only. Cart and checkout retain each size's existing SKU.
 export function catalogCards(mode, search = '') {
   const query = search.trim().toLowerCase();
-  if (mode !== 'box') return PRODUCTS.filter(p => p.type === mode && p.name.toLowerCase().includes(query));
+  if (mode !== 'box') return PRODUCTS.filter(p => isNewOrderProductAvailable(p.id) && p.type === mode && p.name.toLowerCase().includes(query));
   const groups = new Map();
-  for (const product of PRODUCTS.filter(p => p.type === 'box')) {
+  for (const product of PRODUCTS.filter(p => isNewOrderProductAvailable(p.id) && p.type === 'box')) {
     if (!groups.has(product.groupId)) groups.set(product.groupId, {
       id: product.groupId, name: product.groupName, cleanImage: product.cleanImage, variants: [],
     });
