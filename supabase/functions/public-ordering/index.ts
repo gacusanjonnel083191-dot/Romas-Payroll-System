@@ -7,6 +7,7 @@ import {CHRISTMAS_PARTY_END, christmasPartyPrice, christmasPartyPriceChanged, is
 import catalog from './catalog.json' with {type:'json'}
 import {readLimitedBody} from './request-body.mjs'
 import {consumeRateLimit, normalizePhoneForLimit} from './rate-limit.mjs'
+import {createPreviewRouteCache, GUEST_QUOTE_IP_LIMIT, GUEST_QUOTE_SHARED_LIMIT, GUEST_QUOTE_WINDOW_SECONDS} from './delivery-quote-preview.mjs'
 import {verifyTurnstileToken} from './turnstile.mjs'
 import {canPerformStaffAction} from './staff-access.mjs'
 import {handleEventPreorders} from './event-preorders.mjs'
@@ -153,11 +154,15 @@ async function customerOrder(admin: Client, body: Body) {
   return order
 }
 
-async function onlineDeliveryRoute(admin: Client, latitude: number, longitude: number) {
+const previewRoute = createPreviewRouteCache()
+
+async function onlineDeliveryRoute(admin: Client, latitude: number, longitude: number, preview = false) {
   const {data, error} = await admin.from('customer_pickup_locations')
     .select('latitude,longitude').eq('name', ONLINE_DELIVERY_ORIGIN).eq('is_active', true).maybeSingle()
   if (error || !data) throw new Error('Dispatch point unavailable')
-  return roadRoute(data,{latitude,longitude},ROUTE_API_KEY)
+  const destination = {latitude,longitude}
+  const load = () => roadRoute(data,destination,ROUTE_API_KEY)
+  return preview ? previewRoute(data,destination,load) : load()
 }
 
 async function handle(admin: Client, request: Request, body: Body, rateSecret: string) {
@@ -231,13 +236,13 @@ async function handle(admin: Client, request: Request, body: Body, rateSecret: s
     if (!DELIVERY_COVERAGE.includes(cleanText(body.municipality, 80)) || !validDeliveryPoint(latitude,longitude))
       return reply(422,{ok:false,message:'Choose a covered municipality and place the delivery pin.'})
     const rawIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || request.headers.get('cf-connecting-ip') || 'unknown'
-    const individual = await consumeRateLimit(admin,rateSecret,'guest-delivery-quote-ip',rawIp,30,3600)
+    const individual = await consumeRateLimit(admin,rateSecret,'guest-delivery-quote-ip',rawIp,GUEST_QUOTE_IP_LIMIT,GUEST_QUOTE_WINDOW_SECONDS)
     const global = individual === 'allowed'
-      ? await consumeRateLimit(admin,rateSecret,'guest-delivery-quote-global','all',100,3600) : individual
+      ? await consumeRateLimit(admin,rateSecret,'guest-delivery-quote-global','all',GUEST_QUOTE_SHARED_LIMIT,GUEST_QUOTE_WINDOW_SECONDS) : individual
     if (global === 'limited') return reply(429,{ok:false,message:'Too many delivery fee checks. Please try again later.'})
     if (global !== 'allowed') return reply(503,{ok:false,message:'Delivery quotes are temporarily unavailable.'})
     try {
-      const route = await onlineDeliveryRoute(admin,latitude,longitude)
+      const route = await onlineDeliveryRoute(admin,latitude,longitude,true)
       return reply(200,{ok:true,roadKm:route.km,deliveryFee:route.fee})
     } catch {
       return reply(503,{ok:false,message:'We couldn’t calculate a driving route. Check the pin or try again.'})
